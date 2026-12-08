@@ -29,6 +29,7 @@ def test_settings_validate(settings, tmp_path):
     assert (s.translation.lang_in, s.translation.lang_out) == ("en", "zh")
     assert s.translation.output == str(tmp_path / "out")
     assert s.translation.qps == 4
+    assert s.translation.min_text_length == 1
     assert s.translation.glossaries is None
     assert s.translation.no_auto_extract_glossary is True
 

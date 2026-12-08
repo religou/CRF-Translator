@@ -42,6 +42,7 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
             lang_out=req.direction.lang_out,
             output=str(req.output_dir),
             qps=app_settings.translate_qps,
+            min_text_length=app_settings.min_text_length,
             glossaries=str(req.glossary_csv.resolve()) if req.glossary_csv else None,
             no_auto_extract_glossary=not req.auto_extract_terms,
         ),
