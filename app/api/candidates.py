@@ -1,11 +1,14 @@
-"""候选术语接口：待审核列表、通过（含修改后通过）、驳回。"""
+"""候选术语接口：待审核列表、通过（含修改后通过）、驳回，以及 Excel 导出与线下审核导入。"""
 
-from fastapi import APIRouter, Depends
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app import candidates
+from app import candidates, excel, termbase
+from app.api.terms import XLSX_MEDIA_TYPE
 from app.db import get_session
-from app.schemas import ApproveRequest, ApproveResult, CandidateOut, Page, RejectRequest
+from app.schemas import ApproveRequest, ApproveResult, CandidateOut, ConflictOut, Page, RejectRequest
 
 router = APIRouter(prefix="/api/candidates", tags=["候选术语"])
 
@@ -44,3 +47,44 @@ def approve(body: ApproveRequest, session: Session = Depends(get_session)):
 @router.post("/reject")
 def reject(body: RejectRequest, session: Session = Depends(get_session)):
     return {"rejected": candidates.reject(session, body.ids)}
+
+
+@router.get("/export")
+def export_candidates(q: str | None = None, session: Session = Depends(get_session)):
+    data = excel.export_candidates(candidates.all_candidates(session, q))
+    disposition = f"attachment; filename=\"candidates.xlsx\"; filename*=UTF-8''{quote('候选术语.xlsx')}"
+    return Response(content=data, media_type=XLSX_MEDIA_TYPE, headers={"Content-Disposition": disposition})
+
+
+def _invalid_rows_http(invalid_rows: list[excel.InvalidRow]) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail={
+            "message": "导入文件有无效行，已整批拒绝",
+            "invalid_rows": [{"row": r.row, "reason": r.reason} for r in invalid_rows],
+        },
+    )
+
+
+@router.post("/import")
+def import_review(file: UploadFile, session: Session = Depends(get_session)):
+    """导入线下审核结果：整批处理，任何无效行或唯一性冲突都不做任何修改。"""
+    try:
+        rows, invalid_rows = excel.parse_candidate_review(file.file.read())
+    except excel.ExcelReadError as exc:
+        raise HTTPException(status_code=422, detail="无法读取 Excel 文件") from exc
+    if invalid_rows:
+        raise _invalid_rows_http(invalid_rows)
+    try:
+        result = candidates.apply_review(session, rows)
+    except candidates.ReviewInvalidError as exc:
+        raise _invalid_rows_http(exc.invalid_rows) from exc
+    except termbase.TermConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "导入文件存在唯一性冲突，已整批拒绝",
+                "conflicts": [ConflictOut.from_conflict(c, row=c.ref).model_dump() for c in exc.conflicts],
+            },
+        ) from exc
+    return {"approved": result.approved, "rejected": result.rejected, "updated": result.updated}

@@ -1,16 +1,19 @@
-"""候选术语：导入 BabelDOC 自动抽取结果，审核（通过、修改后通过、驳回）。"""
+"""候选术语：导入 BabelDOC 自动抽取结果，审核（通过、修改后通过、驳回），以及 Excel 线下审核。"""
 
 import csv
+from dataclasses import dataclass
 from pathlib import Path
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.enums import TranslationDirection
+from app.excel import DECISION_APPROVE, DECISION_REJECT, CandidateReviewRow, InvalidRow
 from app.models import CandidateTerm, Term, TranslationJob, utcnow
 from app.schemas import ApproveItem, ApproveResult, CandidateConflictOut, ConflictOut
 from app.termbase import (
     TERMBASE_WRITE_LOCK,
+    TermConflictError,
     TermDraft,
     _apply,
     find_conflicts,
@@ -67,26 +70,96 @@ def import_auto_extracted(session: Session, job: TranslationJob, csv_path: Path)
         return inserted
 
 
-def list_candidates(
-    session: Session, q: str | None = None, page: int = 1, page_size: int = 20
-) -> tuple[list[tuple[CandidateTerm, str | None]], int]:
-    """返回 ([(候选术语, 来源任务文件名)], 总数)，id 升序。"""
-    conditions = []
-    if q and q.strip():
-        q = q.strip()
-        conditions.append(
-            or_(CandidateTerm.zh.contains(q, autoescape=True), CandidateTerm.en.contains(q, autoescape=True))
-        )
-    total = session.scalar(select(func.count()).select_from(CandidateTerm).where(*conditions)) or 0
-    stmt = (
+def _search_conditions(q: str | None) -> list:
+    if not q or not q.strip():
+        return []
+    q = q.strip()
+    return [or_(CandidateTerm.zh.contains(q, autoescape=True), CandidateTerm.en.contains(q, autoescape=True))]
+
+
+def _with_filename(conditions: list):
+    return (
         select(CandidateTerm, TranslationJob.filename)
         .outerjoin(TranslationJob, CandidateTerm.source_job_id == TranslationJob.id)
         .where(*conditions)
         .order_by(CandidateTerm.id)
-        .offset((page - 1) * page_size)
-        .limit(page_size)
     )
+
+
+def list_candidates(
+    session: Session, q: str | None = None, page: int = 1, page_size: int = 20
+) -> tuple[list[tuple[CandidateTerm, str | None]], int]:
+    """返回 ([(候选术语, 来源任务文件名)], 总数)，id 升序。"""
+    conditions = _search_conditions(q)
+    total = session.scalar(select(func.count()).select_from(CandidateTerm).where(*conditions)) or 0
+    stmt = _with_filename(conditions).offset((page - 1) * page_size).limit(page_size)
     return [(c, filename) for c, filename in session.execute(stmt)], total
+
+
+def all_candidates(session: Session, q: str | None = None) -> list[tuple[CandidateTerm, str | None]]:
+    """搜索条件下的全部候选术语（不分页），用于导出。"""
+    return [(c, filename) for c, filename in session.execute(_with_filename(_search_conditions(q)))]
+
+
+class ReviewInvalidError(Exception):
+    def __init__(self, invalid_rows: list[InvalidRow]):
+        super().__init__("审核文件有无效行")
+        self.invalid_rows = invalid_rows
+
+
+@dataclass(frozen=True)
+class ReviewResult:
+    approved: int
+    rejected: int
+    updated: int
+
+
+def apply_review(session: Session, rows: list[CandidateReviewRow]) -> ReviewResult:
+    """按线下审核文件整批处理：通过的进入术语库，驳回的删除，留空的保留并同步改过的中英文。
+
+    任何一行引用了不存在的候选术语，或通过的行与术语库、同批通过的行冲突，都整批拒绝，不做任何修改。
+    """
+    with TERMBASE_WRITE_LOCK:
+        ids = [r.id for r in rows]
+        found = {c.id: c for c in session.scalars(select(CandidateTerm).where(CandidateTerm.id.in_(ids)))} if ids else {}
+        missing = [
+            InvalidRow(row=r.row, reason=f"编号 {r.id} 的候选术语不存在（可能已被审核或驳回）")
+            for r in rows
+            if r.id not in found
+        ]
+        if missing:
+            raise ReviewInvalidError(missing)
+
+        approved_rows = [r for r in rows if r.decision == DECISION_APPROVE]
+        drafts = [
+            TermDraft(zh=r.zh, en=r.en, applicable_direction=r.applicable_direction, ref=r.row, note=r.note)
+            for r in approved_rows
+        ]
+        conflicts = find_conflicts(drafts, [term_to_draft(t) for t in session.scalars(select(Term))])
+        if conflicts:
+            raise TermConflictError(conflicts)
+
+        approved = rejected = updated = 0
+        for draft in drafts:
+            term = Term()
+            _apply(term, draft)
+            session.add(term)
+        for r in rows:
+            candidate = found[r.id]
+            if r.decision in (DECISION_APPROVE, DECISION_REJECT):
+                session.delete(candidate)
+                if r.decision == DECISION_APPROVE:
+                    approved += 1
+                else:
+                    rejected += 1
+            elif (candidate.zh, candidate.en) != (r.zh, r.en):
+                candidate.zh = r.zh
+                candidate.en = r.en
+                candidate.zh_key = normalize_key(r.zh)[:500]
+                candidate.en_key = normalize_key(r.en)[:500]
+                updated += 1
+        session.commit()
+        return ReviewResult(approved=approved, rejected=rejected, updated=updated)
 
 
 def approve(session: Session, items: list[ApproveItem]) -> ApproveResult:

@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
-import { App, Button, Card, Input, Select, Space, Table } from 'antd'
+import axios from 'axios'
+import { App, Button, Card, Input, Modal, Select, Space, Table, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
+import { DownloadOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   APPLICABLE_DIRECTION_OPTIONS,
   approveCandidates,
+  candidatesExportUrl,
   describeConflict,
   errorMessage,
+  importCandidateReview,
   listCandidates,
   rejectCandidates,
 } from '../api'
-import type { ApplicableDirection, Candidate } from '../api'
+import type { ApplicableDirection, Candidate, Conflict } from '../api'
 
 interface Row extends Candidate {
   applicable_direction: ApplicableDirection
@@ -119,6 +123,39 @@ export default function CandidatesView() {
 
   const selectedRows = () => rows.filter((r) => selectedIds.includes(r.id))
 
+  // 线下审核：导出 Excel，填写“审核结果”后导入
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState<{ title: string; items: string[] } | null>(null)
+
+  async function onImport(raw: File) {
+    if (!raw.name.toLowerCase().endsWith('.xlsx')) {
+      message.error('只接受 .xlsx 文件')
+      return false
+    }
+    setImporting(true)
+    try {
+      const r = await importCandidateReview(raw)
+      message.success(`导入完成：通过 ${r.approved} 条，驳回 ${r.rejected} 条，更新 ${r.updated} 条`)
+      await load()
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined
+      if (status === 409 && detail?.conflicts) {
+        setImportError({ title: detail.message, items: (detail.conflicts as Conflict[]).map(describeConflict) })
+      } else if (status === 422 && detail?.invalid_rows) {
+        setImportError({
+          title: detail.message,
+          items: (detail.invalid_rows as { row: number; reason: string }[]).map((r) => `第 ${r.row} 行：${r.reason}`),
+        })
+      } else {
+        message.error(errorMessage(err))
+      }
+    } finally {
+      setImporting(false)
+    }
+    return false // 已自行上传，阻止 Upload 组件再次上传
+  }
+
   const columns: TableColumnsType<Row> = [
     {
       title: '中文',
@@ -186,6 +223,14 @@ export default function CandidatesView() {
         <Button danger onClick={() => reject(selectedRows())}>
           驳回所选
         </Button>
+        <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
+          <Button icon={<UploadOutlined />} loading={importing}>
+            导入
+          </Button>
+        </Upload>
+        <Button icon={<DownloadOutlined />} href={candidatesExportUrl(query)}>
+          导出
+        </Button>
       </div>
       <Table<Row>
         rowKey="id"
@@ -224,6 +269,25 @@ export default function CandidatesView() {
           },
         }}
       />
+
+      <Modal
+        title="导入失败"
+        open={importError != null}
+        width={640}
+        onCancel={() => setImportError(null)}
+        footer={
+          <Button type="primary" onClick={() => setImportError(null)}>
+            知道了
+          </Button>
+        }
+      >
+        <p>{importError?.title}</p>
+        <ul style={{ maxHeight: 400, overflow: 'auto' }}>
+          {importError?.items.map((text, i) => (
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      </Modal>
     </Card>
   )
 }

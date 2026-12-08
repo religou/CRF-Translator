@@ -188,6 +188,17 @@ export async function rejectCandidates(ids: number[]): Promise<{ rejected: numbe
   return (await http.post('/api/candidates/reject', { ids })).data
 }
 
+export const candidatesExportUrl = (q?: string) =>
+  q ? `/api/candidates/export?q=${encodeURIComponent(q)}` : '/api/candidates/export'
+
+export async function importCandidateReview(
+  file: File,
+): Promise<{ approved: number; rejected: number; updated: number }> {
+  const form = new FormData()
+  form.append('file', file)
+  return (await http.post('/api/candidates/import', form)).data
+}
+
 /** 把一条冲突写成中文说明。 */
 export function describeConflict(c: Conflict): string {
   const other = c.conflict_with
