@@ -70,7 +70,8 @@ def describe_error(error_event: dict | None, exc: BaseException | None) -> str:
         parts.append(repr(exc))
     text = "\n".join(parts)
     lowered = text.lower()
-    if "ScannedPDFError" in text or "scanned" in lowered:
+    # 整页图片、无文字层的 PDF 在 BabelDOC 0.7.1 中报 "The document contains no paragraphs."
+    if "ScannedPDFError" in text or "scanned" in lowered or "contains no paragraphs" in lowered:
         return "该文件为扫描件，暂不支持"
     if "AuthenticationError" in text or "401" in text:
         return "大模型服务鉴权失败，请检查 API Key 配置"

@@ -75,6 +75,14 @@ def test_reasoning_effort_none_is_sent(settings, tmp_path, monkeypatch):
             "该文件为扫描件，暂不支持",
         ),
         (None, RuntimeError("The file is a Scanned PDF"), "该文件为扫描件，暂不支持"),
+        # 整页图片、无文字层的 PDF：BabelDOC 0.7.1 不抛 ScannedPDFError，而是报没有段落（端到端实测）
+        (
+            {"type": "error", "error_type": "BabeldocError",
+             "error": "Babeldoc translation error: The document contains no paragraphs. "
+                      "- Original error: The document contains no paragraphs."},
+            RuntimeError("x"),
+            "该文件为扫描件，暂不支持",
+        ),
         (None, RuntimeError("AuthenticationError: Error code: 401"), "大模型服务鉴权失败，请检查 API Key 配置"),
         (None, RuntimeError("APIConnectionError: Connection error."), "无法连接大模型服务"),
         (None, RuntimeError("Request timed out"), "无法连接大模型服务"),
