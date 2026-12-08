@@ -217,7 +217,7 @@ export default function JobsView() {
       </Card>
 
       <Card
-        title="翻译任务"
+        title="任务列表"
         extra={
           <Input.Search
             placeholder="按文件名搜索"
