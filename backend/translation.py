@@ -35,6 +35,7 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
             openai_compatible_base_url=app_settings.openai_base_url,
             openai_compatible_api_key=app_settings.openai_api_key.get_secret_value(),
             openai_compatible_reasoning_effort=app_settings.openai_reasoning_effort,
+            openai_compatible_timeout=str(app_settings.openai_timeout),
             openai_compatible_send_reasoning_effort=True,
         ),
         translation=TranslationSettings(

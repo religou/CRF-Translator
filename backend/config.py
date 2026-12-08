@@ -15,7 +15,11 @@ class AppSettings(BaseSettings):
     openai_api_key: SecretStr
     openai_model: str
     openai_reasoning_effort: str = "none"
-    translate_qps: int = 4
+    # 公司网关偶发单个请求卡住几十秒甚至更久；openai SDK 默认超时 600 秒，
+    # 设成 60 秒后超时请求会被 SDK 自动重试（默认 2 次），不再拖住整段翻译。
+    openai_timeout: float = 60
+    # 实测网关 16 并发无 429；并发越高越能掩盖偶发的慢请求。
+    translate_qps: int = 16
     max_pages_per_part: int = 50
     # BabelDOC 默认跳过少于 5 个字符的文本，CRF 里 Sex、Unit、Yes 这类短字段名会因此不翻译。
     min_text_length: int = 1
