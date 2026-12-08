@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from app import termbase
 from app.db import Base, make_engine, make_session_factory
@@ -144,6 +145,30 @@ async def test_fifo_single_running(session_factory, start_runner):
     assert done.finished_at is not None
 
 
+async def test_queue_survives_database_error(session_factory, settings, monkeypatch):
+    monkeypatch.setattr("app.jobs.LOOP_ERROR_BACKOFF_SECONDS", 0.01)
+    job_id = add_job(session_factory)
+    engine = FakeEngine()
+    engine.gate(job_id).set()
+    runner = JobRunner(session_factory, settings, engine)
+    real_claim = runner._claim_next
+    failures = []
+
+    def flaky_claim():
+        if not failures:
+            failures.append(1)
+            raise OperationalError("SELECT 1", {}, Exception("MySQL server has gone away"))
+        return real_claim()
+
+    runner._claim_next = flaky_claim
+    await runner.start()
+    try:
+        await wait_until(status_is(session_factory, job_id, "succeeded"))
+        assert failures == [1]
+    finally:
+        await runner.stop()
+
+
 async def test_cancel_queued_job_never_runs(session_factory, start_runner):
     first, second = add_job(session_factory), add_job(session_factory)
     engine = FakeEngine()
@@ -179,7 +204,7 @@ async def test_cancel_running_job_then_next_starts(session_factory, start_runner
     with session_factory() as session, pytest.raises(HTTPException) as info:
         cancel_job(session, runner, first)
     assert info.value.status_code == 409
-    assert info.value.detail == "任务已结束，无法取消"
+    assert info.value.detail == "翻译任务已结束，无法取消"
 
 
 async def test_stop_keeps_running_then_recover_marks_failed(session_factory, start_runner):

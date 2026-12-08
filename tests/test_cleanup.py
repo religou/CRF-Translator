@@ -1,6 +1,8 @@
+import os
+import time
 from datetime import timedelta
 
-from app.cleanup import purge_expired_files
+from app.cleanup import purge_expired_files, purge_stale_uploads
 from app.models import TranslationJob, utcnow
 
 
@@ -44,3 +46,19 @@ def test_purge_expired_files(session, settings):
         assert job.files_purged_at is None
 
     assert purge_expired_files(session, settings, now) == 0
+
+
+def test_purge_stale_uploads(settings):
+    tmp = settings.data_dir / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    stale, fresh, other = tmp / "old.part", tmp / "new.part", tmp / "keep.txt"
+    for path in (stale, fresh, other):
+        path.write_bytes(b"x")
+    two_days_ago = now - 2 * 24 * 3600
+    os.utime(stale, (two_days_ago, two_days_ago))
+    os.utime(other, (two_days_ago, two_days_ago))
+
+    assert purge_stale_uploads(settings, now) == 1
+    assert not stale.exists()
+    assert fresh.exists() and other.exists()

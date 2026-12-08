@@ -74,7 +74,36 @@ def test_reasoning_effort_none_is_sent(settings, tmp_path, monkeypatch):
             RuntimeError("x"),
             "该文件为扫描件，暂不支持",
         ),
-        (None, RuntimeError("The file is a Scanned PDF"), "该文件为扫描件，暂不支持"),
+        # BabelDOC 检测到扫描件时的报错原文（子进程中转成字符串后类型丢失）
+        (
+            {"type": "error", "error_type": "BabeldocError",
+             "error": "Babeldoc translation error: Scanned PDF detected.",
+             "details": "Scanned PDF detected."},
+            RuntimeError("x"),
+            "该文件为扫描件，暂不支持",
+        ),
+        # 子进程 traceback 末行给出异常类型
+        (
+            {"type": "error", "error_type": "SubprocessError",
+             "error": "Error during translation process: Error code: 401 - {'error': 'invalid token'}",
+             "details": 'Traceback (most recent call last):\n  File "x.py", line 10, in f\n'
+                        "openai.AuthenticationError: Error code: 401 - {'error': 'invalid token'}\n"},
+            None,
+            "大模型服务鉴权失败，请检查 API Key 配置",
+        ),
+        # traceback 中的行号、路径、模块名不能被当成鉴权失败/连接失败/扫描件
+        (
+            {"type": "error", "error_type": "SubprocessError",
+             "error": "Error during translation process: list index out of range",
+             "details": "Traceback (most recent call last):\n"
+                        '  File "C:/data/jobs/401/x.py", line 401, in run\n'
+                        '  File "babeldoc/format/pdf/document_il/midend/detect_scanned_file.py",'
+                        " line 1401, in process\n"
+                        "    timed_out = scanned_pages > 0\n"
+                        "IndexError: list index out of range\n"},
+            RuntimeError("x"),
+            "翻译失败（内部错误），详见服务日志",
+        ),
         # 整页图片、无文字层的 PDF：BabelDOC 0.7.1 不抛 ScannedPDFError，而是报没有段落（端到端实测）
         (
             {"type": "error", "error_type": "BabeldocError",

@@ -24,8 +24,9 @@ RUN npm run build
 FROM python:3.12-slim-bookworm AS runtime
 
 # libglib2.0-0、libgomp1：BabelDOC 依赖的 opencv / onnxruntime 运行库
+# tzdata：让运行时的 TZ 环境变量（如 Asia/Shanghai）生效
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 \
+    && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir uv==0.13.6

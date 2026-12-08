@@ -100,7 +100,17 @@ export function errorMessage(err: unknown): string {
     if (typeof detail === 'string') return detail
     if (detail && typeof detail.message === 'string') return detail.message
     if (Array.isArray(detail)) return '请求参数有误'
-    return err.message
+    // 没有 detail（网关返回的 HTML 错误页、断网、超时等）：按状态码给中文说明
+    const status = err.response?.status
+    if (status === undefined) {
+      return err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT'
+        ? '请求超时，请稍后重试'
+        : '网络连接失败，请检查网络后重试'
+    }
+    if (status === 413) return '文件过大，超过上传大小上限'
+    if (status === 502 || status === 503 || status === 504) return `服务暂时不可用（${status}），请稍后重试`
+    if (status >= 500) return `服务器内部错误（${status}），请稍后重试`
+    return `请求失败（${status}）`
   }
   return String(err)
 }

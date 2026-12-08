@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.db import Base
-from app.main import create_app
+from app.main import UploadSizeLimitMiddleware, create_app
 from app.models import TranslationJob, utcnow
 
 
@@ -75,6 +75,37 @@ def test_rejects_too_large(client, settings):
     assert resp.status_code == 413
     assert resp.json()["detail"] == "文件超过 1 MB 上限"
     assert list((settings.data_dir / "tmp").iterdir()) == []
+
+
+async def test_size_limit_middleware_rejects_before_reading_body(settings):
+    settings.max_upload_mb = 1
+    reached = []
+
+    async def endpoint(scope, receive, send):
+        reached.append(scope["path"])
+
+    middleware = UploadSizeLimitMiddleware(endpoint, settings)
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    async def receive():
+        raise AssertionError("不应读取请求体")
+
+    def scope(path, length):
+        headers = [(b"content-length", str(length).encode())]
+        return {"type": "http", "method": "POST", "path": path, "headers": headers}
+
+    too_large = 3 * 1024 * 1024
+    await middleware(scope("/api/jobs", too_large), receive, send)
+    assert reached == []
+    assert sent[0]["status"] == 413
+    assert "文件超过 1 MB 上限".encode() in sent[1]["body"]
+
+    await middleware(scope("/api/jobs", 1024), receive, send)
+    await middleware(scope("/api/terms/import", too_large), receive, send)
+    assert reached == ["/api/jobs", "/api/terms/import"]
 
 
 def test_direction_required(client, pdf_bytes):

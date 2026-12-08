@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 CHUNK_SIZE = 1024 * 1024
 PROGRESS_WRITE_INTERVAL = 1.0
+LOOP_ERROR_BACKOFF_SECONDS = 5.0
 ENDED_STATUSES = (JobStatus.succeeded.value, JobStatus.failed.value, JobStatus.cancelled.value)
 
 
@@ -153,7 +154,7 @@ def cancel_job(session: Session, runner: "JobRunner", job_id: int) -> Translatio
     if job.status == JobStatus.running.value:
         runner.request_cancel(job_id)
         return job
-    raise HTTPException(status_code=409, detail="任务已结束，无法取消")
+    raise HTTPException(status_code=409, detail="翻译任务已结束，无法取消")
 
 
 def retry_job(session: Session, settings: AppSettings, job_id: int) -> TranslationJob:
@@ -246,13 +247,18 @@ class JobRunner:
 
     async def _run_loop(self) -> None:
         while True:
-            job = await asyncio.to_thread(self._claim_next)
-            if job is None:
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._wakeup.wait(), 2)
-                self._wakeup.clear()
-                continue
-            await self._run(job)
+            try:
+                job = await asyncio.to_thread(self._claim_next)
+                if job is None:
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(self._wakeup.wait(), 2)
+                    self._wakeup.clear()
+                    continue
+                await self._run(job)
+            except Exception:
+                # 数据库短暂不可用等异常不能让队列停转：记日志，退避后继续。
+                logger.exception("翻译任务队列出错，%s 秒后重试", LOOP_ERROR_BACKOFF_SECONDS)
+                await asyncio.sleep(LOOP_ERROR_BACKOFF_SECONDS)
 
     def _claim_next(self) -> TranslationJob | None:
         with self._session_factory() as session:

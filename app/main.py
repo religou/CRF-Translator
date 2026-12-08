@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import candidates as candidates_api
@@ -19,6 +20,30 @@ from app.jobs import JobRunner, recover_interrupted
 from app.translation import pdf2zh_translate
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+# multipart 边界与表单字段的余量：请求体比文件本身略大。
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+
+
+class UploadSizeLimitMiddleware:
+    """按 Content-Length 提前拒绝超限的上传。
+
+    Starlette 会在调用端点之前把整个请求体写到系统临时目录，端点里的大小检查来不及阻止超大文件占用磁盘。
+    没有 Content-Length 的请求（分块传输）仍由端点检查，并依赖网关的请求体上限。
+    """
+
+    def __init__(self, app, settings: AppSettings):
+        self.app = app
+        self.settings = settings
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/jobs":
+            length = dict(scope["headers"]).get(b"content-length", b"")
+            limit_mb = self.settings.max_upload_mb
+            if length.isdigit() and int(length) > limit_mb * 1024 * 1024 + MULTIPART_OVERHEAD_BYTES:
+                response = JSONResponse({"detail": f"文件超过 {limit_mb} MB 上限"}, status_code=413)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAPI:
@@ -57,6 +82,7 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.translate_fn = translate_fn
+    app.add_middleware(UploadSizeLimitMiddleware, settings=settings)
 
     app.include_router(terms.router)
     app.include_router(jobs_api.router)

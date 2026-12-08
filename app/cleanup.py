@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import shutil
+import time
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from app.models import TranslationJob, utcnow
 logger = logging.getLogger(__name__)
 
 CLEANUP_INTERVAL_SECONDS = 3600
+STALE_UPLOAD_SECONDS = 24 * 3600
 
 
 def purge_expired_files(session: Session, settings: AppSettings, now: datetime) -> int:
@@ -33,6 +35,20 @@ def purge_expired_files(session: Session, settings: AppSettings, now: datetime) 
     return len(jobs)
 
 
+def purge_stale_uploads(settings: AppSettings, now_ts: float | None = None) -> int:
+    """删除上传中转目录里超过 1 天的 .part 文件（进程在接收上传时被杀掉留下的孤儿文件）。"""
+    cutoff = (time.time() if now_ts is None else now_ts) - STALE_UPLOAD_SECONDS
+    count = 0
+    for path in (settings.data_dir / "tmp").glob("*.part"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+                count += 1
+        except FileNotFoundError:
+            pass
+    return count
+
+
 async def cleanup_loop(session_factory: sessionmaker[Session], settings: AppSettings) -> None:
     """启动时先清理一次，之后每小时一次。"""
     while True:
@@ -42,6 +58,12 @@ async def cleanup_loop(session_factory: sessionmaker[Session], settings: AppSett
                 logger.info("已清理 %s 个过期翻译任务的文件", count)
         except Exception:
             logger.exception("清理过期文件失败")
+        try:
+            count = await asyncio.to_thread(purge_stale_uploads, settings)
+            if count:
+                logger.info("已清理 %s 个残留的上传中转文件", count)
+        except Exception:
+            logger.exception("清理上传中转文件失败")
         await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
 
 

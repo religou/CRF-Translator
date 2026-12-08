@@ -2,6 +2,7 @@
 
 pdf2zh_next 在函数内部延迟导入：导入它会连带加载 BabelDOC，应用启动和测试不需要承担这部分开销。
 """
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,23 +62,60 @@ async def pdf2zh_translate(app_settings: AppSettings, req: TranslateRequest) -> 
         yield event
 
 
+# traceback 或报错文本中顶格的 “模块.异常类名: 消息” 行，取出异常类名。
+# 缩进的 `File "...", line 401` 行和路径不会命中。
+_EXCEPTION_LINE = re.compile(r"^(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*(?:Error|Exception))(?::|$)", re.M)
+
+# 子进程里的异常经 pdf2zh_next 转成字符串后类型会丢失，只能按完整的报错短语识别（不区分大小写）。
+_SCANNED_PHRASES = ("scanned pdf detected", "contains no paragraphs")
+_AUTH_PHRASES = ("error code: 401",)
+_CONNECTION_PHRASES = ("connection error.", "request timed out")
+
+_SCANNED_TYPES = {"ScannedPDFError"}
+_AUTH_TYPES = {"AuthenticationError"}
+_CONNECTION_TYPES = {"APIConnectionError", "APITimeoutError", "ConnectError", "ConnectTimeout"}
+_CRASH_TYPES = {"SubprocessCrashError"}
+
+
+def _exception_names(error_event: dict | None, exc: BaseException | None, texts: list[str]) -> set[str]:
+    names: set[str] = set()
+    if error_event and error_event.get("error_type"):
+        names.add(str(error_event["error_type"]))
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        names.update(cls.__name__ for cls in type(exc).__mro__)
+        exc = exc.__cause__ or exc.__context__
+    for text in texts:
+        names.update(_EXCEPTION_LINE.findall(text))
+    return names
+
+
 def describe_error(error_event: dict | None, exc: BaseException | None) -> str:
-    """把引擎报错映射成给用户看的中文原因。原始报错由调用方写日志。"""
-    parts: list[str] = []
+    """把引擎报错映射成给用户看的中文原因。原始报错由调用方写日志。
+
+    优先按异常类型判断（error_type、异常对象及其链、traceback 中的异常行），
+    其余只做完整短语匹配，避免 traceback 里的行号、路径被误判。
+    """
+    texts: list[str] = []
     if error_event:
-        parts += [str(error_event.get(key) or "") for key in ("error", "error_type", "details")]
+        texts += [str(error_event.get(key) or "") for key in ("error", "details")]
     if exc is not None:
-        parts.append(repr(exc))
-    text = "\n".join(parts)
-    lowered = text.lower()
+        texts.append(str(exc))
+    names = _exception_names(error_event, exc, texts)
+    lowered = "\n".join(texts).lower()
+
+    def matches(types: set[str], phrases: tuple[str, ...]) -> bool:
+        return bool(names & types) or any(phrase in lowered for phrase in phrases)
+
     # 整页图片、无文字层的 PDF 在 BabelDOC 0.7.1 中报 "The document contains no paragraphs."
-    if "ScannedPDFError" in text or "scanned" in lowered or "contains no paragraphs" in lowered:
+    if matches(_SCANNED_TYPES, _SCANNED_PHRASES):
         return "该文件为扫描件，暂不支持"
-    if "AuthenticationError" in text or "401" in text:
+    if matches(_AUTH_TYPES, _AUTH_PHRASES):
         return "大模型服务鉴权失败，请检查 API Key 配置"
-    if "APIConnectionError" in text or "ConnectError" in text or "timed out" in lowered:
+    if matches(_CONNECTION_TYPES, _CONNECTION_PHRASES):
         return "无法连接大模型服务"
-    if "SubprocessCrashError" in text:
+    if matches(_CRASH_TYPES, ()):
         return "翻译进程异常退出"
     return "翻译失败（内部错误），详见服务日志"
 

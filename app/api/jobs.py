@@ -88,7 +88,7 @@ def download_snapshot(job_id: int, request: Request, session: Session = Depends(
     job = jobs.get_job_or_404(session, job_id)
     path = request.app.state.settings.data_dir / (job.snapshot_path or "")
     if not job.snapshot_path or not path.is_file():
-        raise HTTPException(status_code=404, detail="任务尚未开始，暂无术语快照")
+        raise HTTPException(status_code=404, detail="翻译任务尚未开始，暂无术语快照")
     return FileResponse(
         path, media_type="text/csv", filename=f"{Path(job.filename).stem}-术语快照.csv"
     )
