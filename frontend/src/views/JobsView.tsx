@@ -86,7 +86,7 @@ export default function JobsView() {
     } else {
       setFile(raw)
     }
-    return false // 阻止 Upload 组件自动上传，由“上传并翻译”按钮提交
+    return false // 阻止 Upload 组件自动上传，由“开始翻译”按钮提交
   }
 
   async function submit() {
@@ -210,7 +210,7 @@ export default function JobsView() {
         </Form>
         <Space style={{ marginTop: 16 }} size={16}>
           <Button type="primary" loading={uploading} onClick={submit}>
-            上传并翻译
+            开始翻译
           </Button>
           {uploading && <Progress percent={uploadPercent} style={{ width: 400 }} />}
         </Space>
