@@ -216,8 +216,9 @@ export default function JobsView() {
         </Space>
       </Card>
 
-      <Card title="翻译任务">
-        <div className="toolbar">
+      <Card
+        title="翻译任务"
+        extra={
           <Input.Search
             placeholder="按文件名搜索"
             allowClear
@@ -227,7 +228,8 @@ export default function JobsView() {
             onChange={(e) => setQ(e.target.value)}
             onSearch={search}
           />
-        </div>
+        }
+      >
         <Table<Job>
           rowKey="id"
           bordered
