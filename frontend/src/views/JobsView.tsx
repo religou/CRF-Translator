@@ -27,7 +27,6 @@ export default function JobsView() {
   const [maxUploadMb, setMaxUploadMb] = useState(500)
   const [file, setFile] = useState<File | null>(null)
   const [direction, setDirection] = useState<TranslationDirection | null>(null)
-  const [translateTableText, setTranslateTableText] = useState(true)
   const [autoExtractTerms, setAutoExtractTerms] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadPercent, setUploadPercent] = useState(0)
@@ -102,7 +101,7 @@ export default function JobsView() {
     const form = new FormData()
     form.append('file', file)
     form.append('direction', direction)
-    form.append('translate_table_text', String(translateTableText))
+    // 表格文字翻译开关不在界面上提供：BabelDOC 0.6.0 起忽略该参数，后端字段保留，按后端默认值处理
     form.append('auto_extract_terms', String(autoExtractTerms))
     setUploading(true)
     setUploadPercent(0)
@@ -204,9 +203,6 @@ export default function JobsView() {
               <Radio value="en2zh">英译中</Radio>
               <Radio value="zh2en">中译英</Radio>
             </Radio.Group>
-          </Form.Item>
-          <Form.Item label="表格文字翻译">
-            <Switch checked={translateTableText} onChange={setTranslateTableText} />
           </Form.Item>
           <Form.Item label="自动术语抽取">
             <Switch checked={autoExtractTerms} onChange={setAutoExtractTerms} />
