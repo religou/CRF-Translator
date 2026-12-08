@@ -189,7 +189,7 @@ export default function JobsView() {
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Card title="上传 PDF 文件">
-        <Form labelCol={{ flex: '120px' }} labelAlign="right">
+        <Form layout="inline" style={{ rowGap: 16 }}>
           <Form.Item label="PDF 文件">
             <Space>
               <Upload accept=".pdf,application/pdf" showUploadList={false} beforeUpload={onSelectFile}>
@@ -207,17 +207,13 @@ export default function JobsView() {
           <Form.Item label="自动术语抽取">
             <Switch checked={autoExtractTerms} onChange={setAutoExtractTerms} />
           </Form.Item>
-          <Form.Item label=" " colon={false}>
-            <Button type="primary" loading={uploading} onClick={submit}>
-              上传并翻译
-            </Button>
-          </Form.Item>
-          {uploading && (
-            <Form.Item label="上传进度">
-              <Progress percent={uploadPercent} style={{ width: 400 }} />
-            </Form.Item>
-          )}
         </Form>
+        <Space style={{ marginTop: 16 }} size={16}>
+          <Button type="primary" loading={uploading} onClick={submit}>
+            上传并翻译
+          </Button>
+          {uploading && <Progress percent={uploadPercent} style={{ width: 400 }} />}
+        </Space>
       </Card>
 
       <Card title="翻译任务">
