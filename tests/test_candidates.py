@@ -5,13 +5,13 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import select
 
-from app import termbase
-from app.candidates import import_auto_extracted
-from app.db import Base, make_engine, make_session_factory
-from app.enums import ApplicableDirection
-from app.jobs import JobRunner
-from app.models import CandidateTerm, Term, TranslationJob, utcnow
-from app.termbase import TermDraft
+from backend import termbase
+from backend.candidates import import_auto_extracted
+from backend.db import Base, make_engine, make_session_factory
+from backend.enums import ApplicableDirection
+from backend.jobs import JobRunner
+from backend.models import CandidateTerm, Term, TranslationJob, utcnow
+from backend.termbase import TermDraft
 
 
 def write_csv(path, rows):

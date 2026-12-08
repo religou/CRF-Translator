@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.enums import ApplicableDirection, TranslationDirection
-from app.models import Term, utcnow
+from backend.enums import ApplicableDirection, TranslationDirection
+from backend.models import Term, utcnow
 
 # 所有术语库写操作（增删改、批量导入、候选术语通过）都在这把锁下执行。
 # 应用是单进程单 worker，进程内锁即可保证“校验 + 写入”不被并发打断。

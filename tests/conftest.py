@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import AppSettings
-from app.db import Base
-from app.main import create_app
+from backend.config import AppSettings
+from backend.db import Base
+from backend.main import create_app
 
 
 async def _unused_translate_fn(*args, **kwargs):

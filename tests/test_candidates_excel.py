@@ -5,11 +5,11 @@ from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 
-from app import termbase
-from app.enums import ApplicableDirection
-from app.excel import CANDIDATE_HEADERS
-from app.models import CandidateTerm, Term, TranslationJob, utcnow
-from app.termbase import TermDraft
+from backend import termbase
+from backend.enums import ApplicableDirection
+from backend.excel import CANDIDATE_HEADERS
+from backend.models import CandidateTerm, Term, TranslationJob, utcnow
+from backend.termbase import TermDraft
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 

@@ -6,10 +6,10 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app import jobs
-from app.db import get_session
-from app.enums import JobStatus, TranslationDirection
-from app.schemas import JobOut, Page
+from backend import jobs
+from backend.db import get_session
+from backend.enums import JobStatus, TranslationDirection
+from backend.schemas import JobOut, Page
 
 router = APIRouter(prefix="/api/jobs", tags=["翻译任务"])
 

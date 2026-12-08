@@ -41,7 +41,7 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # COPY 多个目录到同一目标时会把目录内容摊平，所以逐个复制
-COPY app ./app
+COPY backend ./backend
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY docker/entrypoint.sh ./entrypoint.sh

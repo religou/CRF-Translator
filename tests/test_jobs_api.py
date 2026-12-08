@@ -7,9 +7,9 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import Base
-from app.main import UploadSizeLimitMiddleware, create_app
-from app.models import TranslationJob, utcnow
+from backend.db import Base
+from backend.main import UploadSizeLimitMiddleware, create_app
+from backend.models import TranslationJob, utcnow
 
 
 async def instant_translate(settings, req):

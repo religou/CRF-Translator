@@ -5,10 +5,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app import candidates, excel, termbase
-from app.api.terms import XLSX_MEDIA_TYPE
-from app.db import get_session
-from app.schemas import ApproveRequest, ApproveResult, CandidateOut, ConflictOut, Page, RejectRequest
+from backend import candidates, excel, termbase
+from backend.api.terms import XLSX_MEDIA_TYPE
+from backend.db import get_session
+from backend.schemas import ApproveRequest, ApproveResult, CandidateOut, ConflictOut, Page, RejectRequest
 
 router = APIRouter(prefix="/api/candidates", tags=["候选术语"])
 

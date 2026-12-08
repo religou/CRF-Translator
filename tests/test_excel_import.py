@@ -2,7 +2,7 @@ from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 
-from app.excel import EXPORT_HEADERS, HEADERS
+from backend.excel import EXPORT_HEADERS, HEADERS
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 

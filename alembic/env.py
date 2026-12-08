@@ -5,8 +5,8 @@ from sqlalchemy import pool
 
 from alembic import context
 
-import app.models
-from app.config import get_settings
+import backend.models
+from backend.config import get_settings
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -23,8 +23,8 @@ config.set_main_option(
     "sqlalchemy.url", get_settings().database_url.replace("%", "%%")
 )
 
-# import app.models 以注册全部模型
-target_metadata = app.models.Base.metadata
+# import backend.models 以注册全部模型
+target_metadata = backend.models.Base.metadata
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

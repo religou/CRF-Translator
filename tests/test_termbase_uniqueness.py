@@ -1,8 +1,8 @@
 import pytest
 
-from app.enums import ApplicableDirection as AD
-from app.enums import TranslationDirection as TD
-from app.termbase import (
+from backend.enums import ApplicableDirection as AD
+from backend.enums import TranslationDirection as TD
+from backend.termbase import (
     TermConflictError,
     TermDraft,
     create_term,

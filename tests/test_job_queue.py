@@ -7,12 +7,12 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
-from app import termbase
-from app.db import Base, make_engine, make_session_factory
-from app.enums import ApplicableDirection
-from app.jobs import JobRunner, cancel_job, list_jobs, recover_interrupted
-from app.models import TranslationJob, utcnow
-from app.termbase import TermDraft
+from backend import termbase
+from backend.db import Base, make_engine, make_session_factory
+from backend.enums import ApplicableDirection
+from backend.jobs import JobRunner, cancel_job, list_jobs, recover_interrupted
+from backend.models import TranslationJob, utcnow
+from backend.termbase import TermDraft
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ async def test_fifo_single_running(session_factory, start_runner):
 
 
 async def test_queue_survives_database_error(session_factory, settings, monkeypatch):
-    monkeypatch.setattr("app.jobs.LOOP_ERROR_BACKOFF_SECONDS", 0.01)
+    monkeypatch.setattr("backend.jobs.LOOP_ERROR_BACKOFF_SECONDS", 0.01)
     job_id = add_job(session_factory)
     engine = FakeEngine()
     engine.gate(job_id).set()

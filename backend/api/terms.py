@@ -5,10 +5,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
-from app import excel, termbase
-from app.db import get_session
-from app.enums import ApplicableDirection
-from app.schemas import ConflictOut, Page, TermIn, TermOut
+from backend import excel, termbase
+from backend.db import get_session
+from backend.enums import ApplicableDirection
+from backend.schemas import ConflictOut, Page, TermIn, TermOut
 
 router = APIRouter(prefix="/api/terms", tags=["术语库"])
 

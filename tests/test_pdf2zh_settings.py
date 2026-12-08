@@ -4,8 +4,8 @@ import openai.resources.chat.completions as chat_completions
 import pytest
 from pdf2zh_next.translator import get_translator
 
-from app.enums import TranslationDirection
-from app.translation import TranslateRequest, build_pdf2zh_settings, describe_error, stage_label
+from backend.enums import TranslationDirection
+from backend.translation import TranslateRequest, build_pdf2zh_settings, describe_error, stage_label
 
 
 def make_request(tmp_path, direction=TranslationDirection.en2zh, glossary=None, auto=False):

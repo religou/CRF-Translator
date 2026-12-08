@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import AppSettings
-from app.enums import JobStatus
-from app.jobs import job_dir
-from app.models import TranslationJob, utcnow
+from backend.config import AppSettings
+from backend.enums import JobStatus
+from backend.jobs import job_dir
+from backend.models import TranslationJob, utcnow
 
 logger = logging.getLogger(__name__)
 

@@ -26,7 +26,7 @@ uv run babeldoc --warmup      # 首次运行，下载 BabelDOC 模型与字体
 uv run alembic upgrade head
 npm --prefix frontend ci
 npm --prefix frontend run build
-uv run uvicorn app.main:create_app --factory --port 8000
+uv run uvicorn backend.main:create_app --factory --port 8000
 ```
 
 打开 http://127.0.0.1:8000/ 访问。`.env` 含密钥，不要提交；临时改配置可以用同名环境变量覆盖（环境变量优先于 `.env`）。

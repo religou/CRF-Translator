@@ -4,10 +4,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.enums import ApplicableDirection, JobStatus, TranslationDirection
-from app.models import Term, TranslationJob
-from app.termbase import Conflict, TermDraft
-from app.translation import stage_label
+from backend.enums import ApplicableDirection, JobStatus, TranslationDirection
+from backend.models import Term, TranslationJob
+from backend.termbase import Conflict, TermDraft
+from backend.translation import stage_label
 
 
 class TermIn(BaseModel):

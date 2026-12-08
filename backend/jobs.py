@@ -15,12 +15,12 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.candidates import import_auto_extracted
-from app.config import AppSettings
-from app.enums import ApplicableDirection, JobStatus, TranslationDirection
-from app.models import Term, TranslationJob, utcnow
-from app.snapshot import snapshot_rows, write_snapshot_csv
-from app.translation import TranslateRequest, describe_error
+from backend.candidates import import_auto_extracted
+from backend.config import AppSettings
+from backend.enums import ApplicableDirection, JobStatus, TranslationDirection
+from backend.models import Term, TranslationJob, utcnow
+from backend.snapshot import snapshot_rows, write_snapshot_csv
+from backend.translation import TranslateRequest, describe_error
 
 logger = logging.getLogger(__name__)
 

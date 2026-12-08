@@ -7,11 +7,11 @@ from pathlib import Path
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.enums import TranslationDirection
-from app.excel import DECISION_APPROVE, DECISION_REJECT, CandidateReviewRow, InvalidRow
-from app.models import CandidateTerm, Term, TranslationJob, utcnow
-from app.schemas import ApproveItem, ApproveResult, CandidateConflictOut, ConflictOut
-from app.termbase import (
+from backend.enums import TranslationDirection
+from backend.excel import DECISION_APPROVE, DECISION_REJECT, CandidateReviewRow, InvalidRow
+from backend.models import CandidateTerm, Term, TranslationJob, utcnow
+from backend.schemas import ApproveItem, ApproveResult, CandidateConflictOut, ConflictOut
+from backend.termbase import (
     TERMBASE_WRITE_LOCK,
     TermConflictError,
     TermDraft,

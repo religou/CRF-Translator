@@ -1,4 +1,4 @@
-"""应用工厂。用 `uvicorn app.main:create_app --factory` 启动，模块导入时不读取 .env。"""
+"""应用工厂。用 `uvicorn backend.main:create_app --factory` 启动，模块导入时不读取 .env。"""
 
 import asyncio
 import contextlib
@@ -10,14 +10,14 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import candidates as candidates_api
-from app.api import jobs as jobs_api
-from app.api import terms
-from app.cleanup import cleanup_loop
-from app.config import AppSettings, get_settings
-from app.db import make_engine, make_session_factory
-from app.jobs import JobRunner, recover_interrupted
-from app.translation import pdf2zh_translate
+from backend.api import candidates as candidates_api
+from backend.api import jobs as jobs_api
+from backend.api import terms
+from backend.cleanup import cleanup_loop
+from backend.config import AppSettings, get_settings
+from backend.db import make_engine, make_session_factory
+from backend.jobs import JobRunner, recover_interrupted
+from backend.translation import pdf2zh_translate
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 # multipart 边界与表单字段的余量：请求体比文件本身略大。

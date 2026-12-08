@@ -2,8 +2,8 @@ import os
 import time
 from datetime import timedelta
 
-from app.cleanup import purge_expired_files, purge_stale_uploads
-from app.models import TranslationJob, utcnow
+from backend.cleanup import purge_expired_files, purge_stale_uploads
+from backend.models import TranslationJob, utcnow
 
 
 def add_job(session, settings, status, age_days):

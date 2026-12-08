@@ -2,9 +2,9 @@
 
 from babeldoc.glossary import Glossary
 
-from app.enums import TranslationDirection
-from app.models import Term
-from app.snapshot import snapshot_rows, write_snapshot_csv
+from backend.enums import TranslationDirection
+from backend.models import Term
+from backend.snapshot import snapshot_rows, write_snapshot_csv
 
 TERMS = [
     Term(id=1, zh="知情同意签署日期", en="Informed Consent Date", applicable_direction="both"),

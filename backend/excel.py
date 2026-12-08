@@ -10,9 +10,9 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.datavalidation import DataValidation
 
-from app.enums import ApplicableDirection
-from app.models import CandidateTerm, Term
-from app.termbase import TermDraft
+from backend.enums import ApplicableDirection
+from backend.models import CandidateTerm, Term
+from backend.termbase import TermDraft
 
 HEADERS = ["中文", "英文", "适用方向", "备注"]
 EXPORT_HEADERS = [*HEADERS, "最后修改时间"]

@@ -1,8 +1,8 @@
 import csv
 
-from app.enums import TranslationDirection
-from app.models import Term
-from app.snapshot import snapshot_rows, write_snapshot_csv
+from backend.enums import TranslationDirection
+from backend.models import Term
+from backend.snapshot import snapshot_rows, write_snapshot_csv
 
 
 def term(id, zh, en, direction):

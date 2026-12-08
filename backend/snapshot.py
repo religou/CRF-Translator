@@ -6,8 +6,8 @@ import csv
 from collections.abc import Iterable
 from pathlib import Path
 
-from app.enums import ApplicableDirection, TranslationDirection
-from app.models import Term
+from backend.enums import ApplicableDirection, TranslationDirection
+from backend.models import Term
 
 SNAPSHOT_HEADER = ("source", "target", "tgt_lng")
 

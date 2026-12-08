@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from app.config import AppSettings
-from app.enums import TranslationDirection
+from backend.config import AppSettings
+from backend.enums import TranslationDirection
 
 if TYPE_CHECKING:
     from pdf2zh_next.config.model import SettingsModel

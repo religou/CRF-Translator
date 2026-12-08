@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 def main() -> int:
     from pdf2zh_next.translator import get_translator
 
-    from app.config import get_settings
-    from app.enums import TranslationDirection
-    from app.translation import TranslateRequest, build_pdf2zh_settings
+    from backend.config import get_settings
+    from backend.enums import TranslationDirection
+    from backend.translation import TranslateRequest, build_pdf2zh_settings
 
     tmp = Path(tempfile.gettempdir())
     req = TranslateRequest(
