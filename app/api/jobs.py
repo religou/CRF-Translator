@@ -1,0 +1,94 @@
+"""翻译任务接口：上传、列表、详情、取消、重试、下载双语对照 PDF 与术语快照。"""
+
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from app import jobs
+from app.db import get_session
+from app.enums import JobStatus, TranslationDirection
+from app.schemas import JobOut, Page
+
+router = APIRouter(prefix="/api/jobs", tags=["翻译任务"])
+
+
+def _job_out(session: Session, job) -> JobOut:
+    return JobOut.from_job(job, jobs.queue_position(session, job))
+
+
+@router.post("", response_model=JobOut, status_code=201)
+def create_job(
+    request: Request,
+    file: UploadFile,
+    direction: TranslationDirection = Form(),
+    translate_table_text: bool = Form(True),
+    auto_extract_terms: bool = Form(False),
+    session: Session = Depends(get_session),
+):
+    job = jobs.create_job_from_upload(
+        session,
+        request.app.state.settings,
+        file,
+        direction,
+        translate_table_text,
+        auto_extract_terms,
+    )
+    request.app.state.runner.notify()
+    return _job_out(session, job)
+
+
+@router.get("", response_model=Page[JobOut])
+def list_jobs(
+    q: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    session: Session = Depends(get_session),
+):
+    page = max(page, 1)
+    page_size = min(max(page_size, 1), 200)
+    items, total = jobs.list_jobs(session, q, page, page_size)
+    return Page[JobOut](items=[JobOut.from_job(job, pos) for job, pos in items], total=total)
+
+
+@router.get("/{job_id}", response_model=JobOut)
+def get_job(job_id: int, session: Session = Depends(get_session)):
+    return _job_out(session, jobs.get_job_or_404(session, job_id))
+
+
+@router.post("/{job_id}/cancel", response_model=JobOut)
+def cancel_job(job_id: int, request: Request, session: Session = Depends(get_session)):
+    job = jobs.cancel_job(session, request.app.state.runner, job_id)
+    return _job_out(session, job)
+
+
+@router.post("/{job_id}/retry", response_model=JobOut, status_code=201)
+def retry_job(job_id: int, request: Request, session: Session = Depends(get_session)):
+    job = jobs.retry_job(session, request.app.state.settings, job_id)
+    request.app.state.runner.notify()
+    return _job_out(session, job)
+
+
+@router.get("/{job_id}/dual")
+def download_dual(job_id: int, request: Request, session: Session = Depends(get_session)):
+    job = jobs.get_job_or_404(session, job_id)
+    if job.files_purged_at is not None:
+        raise HTTPException(status_code=410, detail="文件已超过保留期限被清理")
+    path = request.app.state.settings.data_dir / (job.dual_pdf_path or "")
+    if job.status != JobStatus.succeeded.value or not job.dual_pdf_path or not path.is_file():
+        raise HTTPException(status_code=404, detail="双语对照 PDF 尚未生成")
+    return FileResponse(
+        path, media_type="application/pdf", filename=f"{Path(job.filename).stem}-双语对照.pdf"
+    )
+
+
+@router.get("/{job_id}/snapshot")
+def download_snapshot(job_id: int, request: Request, session: Session = Depends(get_session)):
+    job = jobs.get_job_or_404(session, job_id)
+    path = request.app.state.settings.data_dir / (job.snapshot_path or "")
+    if not job.snapshot_path or not path.is_file():
+        raise HTTPException(status_code=404, detail="任务尚未开始，暂无术语快照")
+    return FileResponse(
+        path, media_type="text/csv", filename=f"{Path(job.filename).stem}-术语快照.csv"
+    )

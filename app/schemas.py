@@ -4,9 +4,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.enums import ApplicableDirection
-from app.models import Term
+from app.enums import ApplicableDirection, JobStatus, TranslationDirection
+from app.models import Term, TranslationJob
 from app.termbase import Conflict, TermDraft
+from app.translation import stage_label
 
 
 class TermIn(BaseModel):
@@ -94,3 +95,49 @@ class ConflictOut(BaseModel):
 class Page[T](BaseModel):
     items: list[T]
     total: int
+
+
+class JobOut(BaseModel):
+    id: int
+    filename: str
+    direction: TranslationDirection
+    direction_label: str
+    status: JobStatus
+    status_label: str
+    queue_position: int | None
+    progress: float
+    stage_label: str | None
+    error_message: str | None
+    translate_table_text: bool
+    auto_extract_terms: bool
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    has_dual_pdf: bool
+    has_snapshot: bool
+    files_purged: bool
+
+    @classmethod
+    def from_job(cls, job: TranslationJob, queue_position: int | None) -> "JobOut":
+        direction = TranslationDirection(job.direction)
+        status = JobStatus(job.status)
+        return cls(
+            id=job.id,
+            filename=job.filename,
+            direction=direction,
+            direction_label=direction.label,
+            status=status,
+            status_label=status.label,
+            queue_position=queue_position,
+            progress=job.progress or 0,
+            stage_label=stage_label(job.stage) if status is JobStatus.running else None,
+            error_message=job.error_message,
+            translate_table_text=job.translate_table_text,
+            auto_extract_terms=job.auto_extract_terms,
+            created_at=job.created_at,
+            started_at=job.started_at,
+            finished_at=job.finished_at,
+            has_dual_pdf=job.dual_pdf_path is not None and job.files_purged_at is None,
+            has_snapshot=job.snapshot_path is not None,
+            files_purged=job.files_purged_at is not None,
+        )

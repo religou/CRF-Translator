@@ -1,0 +1,92 @@
+from types import SimpleNamespace
+
+import openai.resources.chat.completions as chat_completions
+import pytest
+from pdf2zh_next.translator import get_translator
+
+from app.enums import TranslationDirection
+from app.translation import TranslateRequest, build_pdf2zh_settings, describe_error, stage_label
+
+
+def make_request(tmp_path, direction=TranslationDirection.en2zh, glossary=None, auto=False):
+    return TranslateRequest(
+        input_pdf=tmp_path / "source.pdf",
+        output_dir=tmp_path / "out",
+        direction=direction,
+        glossary_csv=glossary,
+        translate_table_text=False,
+        auto_extract_terms=auto,
+    )
+
+
+def test_settings_validate(settings, tmp_path):
+    s = build_pdf2zh_settings(settings, make_request(tmp_path))
+    s.validate_settings()
+    assert s.pdf.no_mono is True
+    assert s.pdf.no_dual is False
+    assert s.pdf.max_pages_per_part == 50
+    assert s.pdf.translate_table_text is False
+    assert (s.translation.lang_in, s.translation.lang_out) == ("en", "zh")
+    assert s.translation.output == str(tmp_path / "out")
+    assert s.translation.qps == 4
+    assert s.translation.glossaries is None
+    assert s.translation.no_auto_extract_glossary is True
+
+
+def test_settings_follow_direction_and_switches(settings, tmp_path):
+    csv_path = tmp_path / "job-1.csv"
+    csv_path.write_text("source,target,tgt_lng\n", encoding="utf-8-sig")
+    req = make_request(tmp_path, TranslationDirection.zh2en, glossary=csv_path, auto=True)
+    s = build_pdf2zh_settings(settings, req)
+    s.validate_settings()
+    assert (s.translation.lang_in, s.translation.lang_out) == ("zh", "en")
+    assert s.translation.glossaries == str(csv_path.resolve())
+    assert s.translation.no_auto_extract_glossary is False
+
+
+def test_reasoning_effort_none_is_sent(settings, tmp_path, monkeypatch):
+    calls = []
+
+    def fake_create(self, **kwargs):
+        calls.append(kwargs)
+        message = SimpleNamespace(content="译文")
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=None)
+
+    # get_translator 构造翻译器时会先做一次健康检查调用，所以在类上打桩。
+    monkeypatch.setattr(chat_completions.Completions, "create", fake_create)
+    s = build_pdf2zh_settings(settings, make_request(tmp_path))
+    s.validate_settings()
+    translator = get_translator(s)
+    calls.clear()
+
+    assert translator.translate("Subject ID", ignore_cache=True) == "译文"
+    (kwargs,) = calls
+    assert kwargs["reasoning_effort"] == "none"
+    assert kwargs["model"] == "test-model"
+
+
+@pytest.mark.parametrize(
+    ("event", "exc", "expected"),
+    [
+        (
+            {"type": "error", "error": "Babeldoc translation error", "error_type": "BabeldocError",
+             "details": "babeldoc.format.pdf.document_il.midend.detect_scanned_file.ScannedPDFError"},
+            RuntimeError("x"),
+            "该文件为扫描件，暂不支持",
+        ),
+        (None, RuntimeError("The file is a Scanned PDF"), "该文件为扫描件，暂不支持"),
+        (None, RuntimeError("AuthenticationError: Error code: 401"), "大模型服务鉴权失败，请检查 API Key 配置"),
+        (None, RuntimeError("APIConnectionError: Connection error."), "无法连接大模型服务"),
+        (None, RuntimeError("Request timed out"), "无法连接大模型服务"),
+        ({"error_type": "SubprocessCrashError", "error": "crashed"}, None, "翻译进程异常退出"),
+        (None, ValueError("boom"), "翻译失败（内部错误），详见服务日志"),
+    ],
+)
+def test_describe_error(event, exc, expected):
+    assert describe_error(event, exc) == expected
+
+
+def test_stage_label():
+    assert stage_label("Translate Paragraphs") == "翻译段落"
+    assert stage_label("Something New") == "处理中"
+    assert stage_label(None) == "处理中"

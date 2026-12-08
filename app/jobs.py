@@ -1,0 +1,399 @@
+"""翻译任务：上传建任务、查询、取消、重试，以及进程内单任务 FIFO 队列 JobRunner。
+
+translation_jobs 表本身就是队列，按自增 id 先进先出。领取任务与取消排队任务都用带
+status 条件的 UPDATE，两者互斥。应用只有一个进程，同一时刻只运行一个翻译任务。
+"""
+import asyncio
+import contextlib
+import logging
+import shutil
+import time
+import uuid
+from pathlib import Path
+
+from fastapi import HTTPException, UploadFile
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import AppSettings
+from app.enums import ApplicableDirection, JobStatus, TranslationDirection
+from app.models import Term, TranslationJob, utcnow
+from app.snapshot import snapshot_rows, write_snapshot_csv
+from app.translation import TranslateRequest, describe_error
+
+logger = logging.getLogger(__name__)
+
+CHUNK_SIZE = 1024 * 1024
+PROGRESS_WRITE_INTERVAL = 1.0
+ENDED_STATUSES = (JobStatus.succeeded.value, JobStatus.failed.value, JobStatus.cancelled.value)
+
+
+def job_dir(settings: AppSettings, job_id: int) -> Path:
+    return settings.data_dir / "jobs" / str(job_id)
+
+
+def source_pdf_path(settings: AppSettings, job_id: int) -> Path:
+    return job_dir(settings, job_id) / "source.pdf"
+
+
+def get_job_or_404(session: Session, job_id: int) -> TranslationJob:
+    job = session.get(TranslationJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="翻译任务不存在")
+    return job
+
+
+def _new_job(
+    filename: str,
+    direction: TranslationDirection,
+    translate_table_text: bool,
+    auto_extract_terms: bool,
+    retry_of_job_id: int | None = None,
+) -> TranslationJob:
+    return TranslationJob(
+        filename=filename,
+        direction=direction.value,
+        translate_table_text=translate_table_text,
+        auto_extract_terms=auto_extract_terms,
+        status=JobStatus.queued.value,
+        progress=0,
+        retry_of_job_id=retry_of_job_id,
+        created_at=utcnow(),
+    )
+
+
+def create_job_from_upload(
+    session: Session,
+    settings: AppSettings,
+    upload: UploadFile,
+    direction: TranslationDirection,
+    translate_table_text: bool,
+    auto_extract_terms: bool,
+) -> TranslationJob:
+    filename = Path(upload.filename or "").name[:255]
+    if not filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=415, detail="只接受 PDF 文件")
+
+    tmp_dir = settings.data_dir / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = tmp_dir / f"{uuid.uuid4().hex}.part"
+    limit = settings.max_upload_mb * 1024 * 1024
+    try:
+        size = 0
+        head = b""
+        with tmp_path.open("wb") as out:
+            while chunk := upload.file.read(CHUNK_SIZE):
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(
+                        status_code=413, detail=f"文件超过 {settings.max_upload_mb} MB 上限"
+                    )
+                if len(head) < 5:
+                    head += chunk[: 5 - len(head)]
+                out.write(chunk)
+        if head != b"%PDF-":
+            raise HTTPException(status_code=415, detail="只接受 PDF 文件")
+
+        job = _new_job(filename, direction, translate_table_text, auto_extract_terms)
+        session.add(job)
+        session.flush()
+        target = source_pdf_path(settings, job.id)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(tmp_path, target)
+        session.commit()
+        return job
+    except BaseException:
+        session.rollback()
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def queue_position(session: Session, job: TranslationJob) -> int | None:
+    if job.status != JobStatus.queued.value:
+        return None
+    ahead = session.scalar(
+        select(func.count())
+        .select_from(TranslationJob)
+        .where(TranslationJob.status == JobStatus.queued.value, TranslationJob.id < job.id)
+    )
+    return (ahead or 0) + 1
+
+
+def list_jobs(
+    session: Session, q: str | None = None, page: int = 1, page_size: int = 20
+) -> tuple[list[tuple[TranslationJob, int | None]], int]:
+    """返回 ([(任务, 排队位置)], 总数)，id 倒序。"""
+    conditions = []
+    if q and q.strip():
+        conditions.append(TranslationJob.filename.contains(q.strip(), autoescape=True))
+    total = session.scalar(select(func.count()).select_from(TranslationJob).where(*conditions)) or 0
+    stmt = (
+        select(TranslationJob)
+        .where(*conditions)
+        .order_by(TranslationJob.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    jobs = list(session.scalars(stmt))
+    return [(job, queue_position(session, job)) for job in jobs], total
+
+
+def cancel_job(session: Session, runner: "JobRunner", job_id: int) -> TranslationJob:
+    job = get_job_or_404(session, job_id)
+    result = session.execute(
+        update(TranslationJob)
+        .where(TranslationJob.id == job_id, TranslationJob.status == JobStatus.queued.value)
+        .values(status=JobStatus.cancelled.value, finished_at=utcnow())
+    )
+    session.commit()
+    session.refresh(job)
+    if result.rowcount == 1:
+        return job
+    if job.status == JobStatus.running.value:
+        runner.request_cancel(job_id)
+        return job
+    raise HTTPException(status_code=409, detail="任务已结束，无法取消")
+
+
+def retry_job(session: Session, settings: AppSettings, job_id: int) -> TranslationJob:
+    original = get_job_or_404(session, job_id)
+    source = source_pdf_path(settings, original.id)
+    if original.files_purged_at is not None or not source.exists():
+        raise HTTPException(status_code=410, detail="原文件已超过保留期限被清理，请重新上传")
+    job = _new_job(
+        original.filename,
+        TranslationDirection(original.direction),
+        original.translate_table_text,
+        original.auto_extract_terms,
+        retry_of_job_id=original.id,
+    )
+    session.add(job)
+    session.flush()
+    target = source_pdf_path(settings, job.id)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        shutil.copyfile(source, target)
+        session.commit()
+    except BaseException:
+        session.rollback()
+        shutil.rmtree(target.parent, ignore_errors=True)
+        raise
+    return job
+
+
+def recover_interrupted(session: Session) -> int:
+    """服务启动时调用：上次运行中断的任务标记为失败。"""
+    result = session.execute(
+        update(TranslationJob)
+        .where(TranslationJob.status == JobStatus.running.value)
+        .values(status=JobStatus.failed.value, error_message="服务重启中断", finished_at=utcnow())
+    )
+    session.commit()
+    return result.rowcount
+
+
+def _relative_to_data_dir(settings: AppSettings, path: Path) -> str:
+    path = Path(path).resolve()
+    try:
+        return path.relative_to(settings.data_dir.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+class JobRunner:
+    """进程内后台任务：按 id 顺序逐个领取排队中的翻译任务并运行。"""
+
+    def __init__(self, session_factory: sessionmaker[Session], settings: AppSettings, translate_fn):
+        self._session_factory = session_factory
+        self._settings = settings
+        self._translate_fn = translate_fn
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._main_task: asyncio.Task | None = None
+        self._current_task: asyncio.Task | None = None
+        self._wakeup = asyncio.Event()
+        self._stopping = False
+        self._cancel_requested: set[int] = set()
+        self.current_job_id: int | None = None
+
+    async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._main_task = asyncio.create_task(self._run_loop())
+
+    async def stop(self) -> None:
+        self._stopping = True
+        tasks = [t for t in (self._main_task, self._current_task) if t is not None]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def notify(self) -> None:
+        """有新任务入队时调用，可在任意线程调用。"""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._wakeup.set)
+
+    def request_cancel(self, job_id: int) -> None:
+        """请求取消运行中的任务，可在任意线程调用。"""
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._cancel_in_loop, job_id)
+
+    def _cancel_in_loop(self, job_id: int) -> None:
+        if self.current_job_id == job_id and self._current_task is not None:
+            self._current_task.cancel()
+        else:
+            # 任务刚被领取、尚未开始运行：开始时再取消。
+            self._cancel_requested.add(job_id)
+
+    async def _run_loop(self) -> None:
+        while True:
+            job = await asyncio.to_thread(self._claim_next)
+            if job is None:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._wakeup.wait(), 2)
+                self._wakeup.clear()
+                continue
+            await self._run(job)
+
+    def _claim_next(self) -> TranslationJob | None:
+        with self._session_factory() as session:
+            while True:
+                job_id = session.scalar(
+                    select(TranslationJob.id)
+                    .where(TranslationJob.status == JobStatus.queued.value)
+                    .order_by(TranslationJob.id)
+                    .limit(1)
+                )
+                if job_id is None:
+                    return None
+                result = session.execute(
+                    update(TranslationJob)
+                    .where(
+                        TranslationJob.id == job_id,
+                        TranslationJob.status == JobStatus.queued.value,
+                    )
+                    .values(status=JobStatus.running.value, started_at=utcnow())
+                )
+                session.commit()
+                if result.rowcount == 1:
+                    return session.get(TranslationJob, job_id)
+
+    async def _run(self, job: TranslationJob) -> None:
+        job_id = job.id
+        self.current_job_id = job_id
+        self._current_task = asyncio.create_task(self._execute(job))
+        if job_id in self._cancel_requested:
+            self._current_task.cancel()
+        try:
+            await self._current_task
+        except asyncio.CancelledError:
+            if self._stopping:
+                # 正常停机不改状态，下次启动由 recover_interrupted 标记为“服务重启中断”。
+                raise
+            await asyncio.to_thread(self._mark_cancelled, job_id)
+        finally:
+            self._cancel_requested.discard(job_id)
+            self.current_job_id = None
+            self._current_task = None
+
+    def _update(self, job_id: int, **values) -> None:
+        with self._session_factory() as session:
+            session.execute(update(TranslationJob).where(TranslationJob.id == job_id).values(**values))
+            session.commit()
+
+    def _mark_cancelled(self, job_id: int) -> None:
+        with self._session_factory() as session:
+            session.execute(
+                update(TranslationJob)
+                .where(TranslationJob.id == job_id, TranslationJob.status == JobStatus.running.value)
+                .values(status=JobStatus.cancelled.value, finished_at=utcnow())
+            )
+            session.commit()
+
+    def _write_snapshot(self, job: TranslationJob) -> Path | None:
+        """生成术语快照并写 snapshot_path；该方向没有生效术语时返回 None（不传术语表）。"""
+        direction = TranslationDirection(job.direction)
+        applicable = [ApplicableDirection.both.value, direction.value]
+        with self._session_factory() as session:
+            terms = session.scalars(
+                select(Term).where(Term.applicable_direction.in_(applicable)).order_by(Term.id)
+            )
+            rows = snapshot_rows(terms, direction)
+        relative = f"snapshots/job-{job.id}.csv"
+        path = self._settings.data_dir / relative
+        write_snapshot_csv(path, rows)
+        self._update(job.id, snapshot_path=relative)
+        return path if rows else None
+
+    async def _execute(self, job: TranslationJob) -> None:
+        job_id = job.id
+        last_error: dict | None = None
+        try:
+            glossary_csv = await asyncio.to_thread(self._write_snapshot, job)
+            req = TranslateRequest(
+                input_pdf=source_pdf_path(self._settings, job_id),
+                output_dir=job_dir(self._settings, job_id),
+                direction=TranslationDirection(job.direction),
+                glossary_csv=glossary_csv,
+                translate_table_text=job.translate_table_text,
+                auto_extract_terms=job.auto_extract_terms,
+            )
+            result = None
+            last_write = 0.0
+            async with contextlib.aclosing(self._translate_fn(self._settings, req)) as events:
+                async for event in events:
+                    kind = event.get("type")
+                    if kind in ("progress_start", "progress_update", "progress_end"):
+                        now = time.monotonic()
+                        if now - last_write >= PROGRESS_WRITE_INTERVAL:
+                            last_write = now
+                            values = {"stage": (event.get("stage") or "")[:100] or None}
+                            if event.get("overall_progress") is not None:
+                                values["progress"] = float(event["overall_progress"])
+                            await asyncio.to_thread(self._update, job_id, **values)
+                    elif kind == "error":
+                        last_error = event
+                        logger.error("翻译任务 %s 引擎报错：%s", job_id, event)
+                    elif kind == "finish":
+                        result = event.get("translate_result")
+                        break
+        except Exception as exc:
+            logger.exception("翻译任务 %s 失败", job_id)
+            await asyncio.to_thread(
+                self._update,
+                job_id,
+                status=JobStatus.failed.value,
+                error_message=describe_error(last_error, exc)[:500],
+                finished_at=utcnow(),
+            )
+            return
+
+        dual = None
+        if result is not None:
+            dual = getattr(result, "dual_pdf_path", None) or getattr(
+                result, "no_watermark_dual_pdf_path", None
+            )
+        if dual is None:
+            message = describe_error(last_error, None) if last_error else "翻译未产出结果"
+            await asyncio.to_thread(
+                self._update,
+                job_id,
+                status=JobStatus.failed.value,
+                error_message=message,
+                finished_at=utcnow(),
+            )
+            return
+
+        await asyncio.to_thread(
+            self._update,
+            job_id,
+            status=JobStatus.succeeded.value,
+            progress=100,
+            dual_pdf_path=_relative_to_data_dir(self._settings, Path(dual)),
+            finished_at=utcnow(),
+        )
+        try:
+            await self._after_success(job_id, result)
+        except Exception:
+            logger.exception("翻译任务 %s 完成后的处理失败", job_id)
+
+    async def _after_success(self, job_id: int, result) -> None:
+        """翻译成功后的扩展点（FEAT-003 在此导入自动抽取的候选术语）。"""
