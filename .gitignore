@@ -7,5 +7,6 @@ __pycache__/
 .venv/
 node_modules/
 dist/
-.mysql_pw.tmp.agents/
+.mysql_pw.tmp
+.agents/
 frontend/dist/
