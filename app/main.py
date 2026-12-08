@@ -4,8 +4,10 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api import candidates as candidates_api
 from app.api import jobs as jobs_api
@@ -63,5 +65,12 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
     @app.get("/api/config")
     def get_config():
         return {"max_upload_mb": settings.max_upload_mb}
+
+    # 前端静态文件必须在所有 /api 路由之后挂载，否则会遮住接口。
+    dist_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    if dist_dir.is_dir():
+        app.mount("/", StaticFiles(directory=dist_dir, html=True), name="frontend")
+    else:
+        logging.warning("未找到前端构建产物 frontend/dist")
 
     return app
