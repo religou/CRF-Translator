@@ -6,8 +6,8 @@ import CandidatesView from './views/CandidatesView'
 
 const MENU_ITEMS = [
   { key: '/jobs', label: '翻译任务' },
-  { key: '/terms', label: '术语库' },
   { key: '/candidates', label: '候选术语' },
+  { key: '/terms', label: '术语库' },
 ]
 
 export default function App() {
