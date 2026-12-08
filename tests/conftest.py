@@ -1,0 +1,43 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import AppSettings
+from app.db import Base
+from app.main import create_app
+
+
+async def _unused_translate_fn(*args, **kwargs):
+    raise AssertionError("本测试不应调用翻译引擎")
+    yield  # pragma: no cover  使其成为异步生成器，与 do_translate_async_stream 形态一致
+
+
+@pytest.fixture
+def settings(tmp_path):
+    return AppSettings(
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path}/test.db",
+        openai_base_url="http://llm.invalid/v1",
+        openai_api_key="test-key",
+        openai_model="test-model",
+        data_dir=tmp_path / "data",
+    )
+
+
+@pytest.fixture
+def app(settings):
+    app = create_app(settings, translate_fn=_unused_translate_fn)
+    Base.metadata.create_all(app.state.engine)
+    yield app
+    app.state.engine.dispose()
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def session(app):
+    with app.state.session_factory() as session:
+        yield session
