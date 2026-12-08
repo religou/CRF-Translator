@@ -63,11 +63,15 @@ class FakeEngine:
             req.output_dir.mkdir(parents=True, exist_ok=True)
             dual = req.output_dir / "source.zh.dual.pdf"
             dual.write_bytes(b"%PDF-1.4\n")
+            mono = req.output_dir / "source.zh.mono.pdf"
+            mono.write_bytes(b"%PDF-1.4\n")
             yield {
                 "type": "finish",
                 "translate_result": SimpleNamespace(
                     dual_pdf_path=dual,
                     no_watermark_dual_pdf_path=None,
+                    mono_pdf_path=mono,
+                    no_watermark_mono_pdf_path=None,
                     auto_extracted_glossary_path=None,
                 ),
             }
@@ -142,6 +146,7 @@ async def test_fifo_single_running(session_factory, start_runner):
     done = get_job(session_factory, ids[0])
     assert done.progress == 100
     assert done.dual_pdf_path == f"jobs/{ids[0]}/source.zh.dual.pdf"
+    assert done.mono_pdf_path == f"jobs/{ids[0]}/source.zh.mono.pdf"
     assert done.finished_at is not None
 
 

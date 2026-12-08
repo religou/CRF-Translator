@@ -22,7 +22,7 @@ def make_request(tmp_path, direction=TranslationDirection.en2zh, glossary=None, 
 def test_settings_validate(settings, tmp_path):
     s = build_pdf2zh_settings(settings, make_request(tmp_path))
     s.validate_settings()
-    assert s.pdf.no_mono is True
+    assert s.pdf.no_mono is False
     assert s.pdf.no_dual is False
     assert s.pdf.max_pages_per_part == 50
     assert s.pdf.translate_table_text is False

@@ -46,7 +46,7 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
             no_auto_extract_glossary=not req.auto_extract_terms,
         ),
         pdf=PDFSettings(
-            no_mono=True,
+            no_mono=False,
             max_pages_per_part=app_settings.max_pages_per_part,
             translate_table_text=req.translate_table_text,
         ),

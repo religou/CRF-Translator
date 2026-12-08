@@ -114,6 +114,7 @@ class JobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     has_dual_pdf: bool
+    has_mono_pdf: bool
     has_snapshot: bool
     files_purged: bool
 
@@ -138,6 +139,7 @@ class JobOut(BaseModel):
             started_at=job.started_at,
             finished_at=job.finished_at,
             has_dual_pdf=job.dual_pdf_path is not None and job.files_purged_at is None,
+            has_mono_pdf=job.mono_pdf_path is not None and job.files_purged_at is None,
             has_snapshot=job.snapshot_path is not None,
             files_purged=job.files_purged_at is not None,
         )

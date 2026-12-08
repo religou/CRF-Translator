@@ -60,6 +60,7 @@ export interface Job {
   started_at: string | null
   finished_at: string | null
   has_dual_pdf: boolean
+  has_mono_pdf: boolean
   has_snapshot: boolean
   files_purged: boolean
 }
@@ -171,6 +172,7 @@ export async function retryJob(id: number): Promise<Job> {
 }
 
 export const jobDualUrl = (id: number) => `/api/jobs/${id}/dual`
+export const jobMonoUrl = (id: number) => `/api/jobs/${id}/mono`
 export const jobSnapshotUrl = (id: number) => `/api/jobs/${id}/snapshot`
 
 // 候选术语

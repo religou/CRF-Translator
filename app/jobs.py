@@ -373,10 +373,13 @@ class JobRunner:
             )
             return
 
-        dual = None
+        dual = mono = None
         if result is not None:
             dual = getattr(result, "dual_pdf_path", None) or getattr(
                 result, "no_watermark_dual_pdf_path", None
+            )
+            mono = getattr(result, "mono_pdf_path", None) or getattr(
+                result, "no_watermark_mono_pdf_path", None
             )
         if dual is None:
             message = describe_error(last_error, None) if last_error else "翻译未产出结果"
@@ -395,6 +398,7 @@ class JobRunner:
             status=JobStatus.succeeded.value,
             progress=100,
             dual_pdf_path=_relative_to_data_dir(self._settings, Path(dual)),
+            mono_pdf_path=_relative_to_data_dir(self._settings, Path(mono)) if mono else None,
             finished_at=utcnow(),
         )
         try:

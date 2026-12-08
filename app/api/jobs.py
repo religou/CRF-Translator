@@ -1,4 +1,4 @@
-"""翻译任务接口：上传、列表、详情、取消、重试、下载双语对照 PDF 与术语快照。"""
+"""翻译任务接口：上传、列表、详情、取消、重试、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
 
 from pathlib import Path
 
@@ -70,17 +70,27 @@ def retry_job(job_id: int, request: Request, session: Session = Depends(get_sess
     return _job_out(session, job)
 
 
+def _download_pdf(request: Request, job, relative_path: str | None, label: str) -> FileResponse:
+    if job.files_purged_at is not None:
+        raise HTTPException(status_code=410, detail="文件已超过保留期限被清理")
+    path = request.app.state.settings.data_dir / (relative_path or "")
+    if job.status != JobStatus.succeeded.value or not relative_path or not path.is_file():
+        raise HTTPException(status_code=404, detail=f"{label} PDF 尚未生成")
+    return FileResponse(
+        path, media_type="application/pdf", filename=f"{Path(job.filename).stem}-{label}.pdf"
+    )
+
+
 @router.get("/{job_id}/dual")
 def download_dual(job_id: int, request: Request, session: Session = Depends(get_session)):
     job = jobs.get_job_or_404(session, job_id)
-    if job.files_purged_at is not None:
-        raise HTTPException(status_code=410, detail="文件已超过保留期限被清理")
-    path = request.app.state.settings.data_dir / (job.dual_pdf_path or "")
-    if job.status != JobStatus.succeeded.value or not job.dual_pdf_path or not path.is_file():
-        raise HTTPException(status_code=404, detail="双语对照 PDF 尚未生成")
-    return FileResponse(
-        path, media_type="application/pdf", filename=f"{Path(job.filename).stem}-双语对照.pdf"
-    )
+    return _download_pdf(request, job, job.dual_pdf_path, "双语对照")
+
+
+@router.get("/{job_id}/mono")
+def download_mono(job_id: int, request: Request, session: Session = Depends(get_session)):
+    job = jobs.get_job_or_404(session, job_id)
+    return _download_pdf(request, job, job.mono_pdf_path, "纯译文")
 
 
 @router.get("/{job_id}/snapshot")

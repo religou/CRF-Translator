@@ -8,6 +8,7 @@ import {
   formatTime,
   getConfig,
   jobDualUrl,
+  jobMonoUrl,
   jobSnapshotUrl,
   listJobs,
   retryJob,
@@ -203,6 +204,7 @@ onUnmounted(() => {
         <template #default="{ row }">
           <el-button v-if="isActive(row)" link type="danger" @click="onCancel(row)">取消</el-button>
           <el-link v-if="row.has_dual_pdf" type="primary" :href="jobDualUrl(row.id)" style="margin-right: 12px">下载双语对照 PDF</el-link>
+          <el-link v-if="row.has_mono_pdf" type="primary" :href="jobMonoUrl(row.id)" style="margin-right: 12px">下载纯译文 PDF</el-link>
           <el-link v-if="row.has_snapshot" type="primary" :href="jobSnapshotUrl(row.id)" style="margin-right: 12px">下载术语快照</el-link>
           <el-button v-if="canRetry(row)" link type="primary" @click="onRetry(row)">重试</el-button>
         </template>

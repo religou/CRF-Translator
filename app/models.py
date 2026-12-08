@@ -64,6 +64,7 @@ class TranslationJob(Base):
     error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
     snapshot_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     dual_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    mono_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     retry_of_job_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

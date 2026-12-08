@@ -16,10 +16,16 @@ async def instant_translate(settings, req):
     req.output_dir.mkdir(parents=True, exist_ok=True)
     dual = req.output_dir / "source.zh.dual.pdf"
     dual.write_bytes(req.input_pdf.read_bytes())
+    mono = req.output_dir / "source.zh.mono.pdf"
+    mono.write_bytes(b"%PDF-1.4 mono\n")
     yield {
         "type": "finish",
         "translate_result": SimpleNamespace(
-            dual_pdf_path=dual, no_watermark_dual_pdf_path=None, auto_extracted_glossary_path=None
+            dual_pdf_path=dual,
+            no_watermark_dual_pdf_path=None,
+            mono_pdf_path=mono,
+            no_watermark_mono_pdf_path=None,
+            auto_extracted_glossary_path=None,
         ),
     }
 
@@ -128,6 +134,7 @@ def test_upload_translate_and_download(client, settings, pdf_bytes):
     job = wait_status(client, created["id"], "succeeded")
     assert job["progress"] == 100
     assert job["has_dual_pdf"] is True and job["has_snapshot"] is True
+    assert job["has_mono_pdf"] is True
     assert job["files_purged"] is False
 
     dual = client.get(f"/api/jobs/{job['id']}/dual")
@@ -135,6 +142,12 @@ def test_upload_translate_and_download(client, settings, pdf_bytes):
     assert dual.headers["content-type"] == "application/pdf"
     assert quote("样例 CRF-双语对照.pdf") in dual.headers["content-disposition"]
     assert dual.content == pdf_bytes
+
+    mono = client.get(f"/api/jobs/{job['id']}/mono")
+    assert mono.status_code == 200
+    assert mono.headers["content-type"] == "application/pdf"
+    assert quote("样例 CRF-纯译文.pdf") in mono.headers["content-disposition"]
+    assert mono.content == b"%PDF-1.4 mono\n"
 
     snapshot = client.get(f"/api/jobs/{job['id']}/snapshot")
     assert snapshot.status_code == 200
@@ -162,6 +175,7 @@ def test_not_found(client):
     assert client.get("/api/jobs/999").status_code == 404
     assert client.post("/api/jobs/999/cancel").status_code == 404
     assert client.get("/api/jobs/999/dual").status_code == 404
+    assert client.get("/api/jobs/999/mono").status_code == 404
 
 
 def test_retry_and_purged(client, app, settings, pdf_bytes):
@@ -188,5 +202,6 @@ def test_retry_and_purged(client, app, settings, pdf_bytes):
     resp = client.get(f"/api/jobs/{original['id']}/dual")
     assert resp.status_code == 410
     assert resp.json()["detail"] == "文件已超过保留期限被清理"
+    assert client.get(f"/api/jobs/{original['id']}/mono").status_code == 410
     assert client.get(f"/api/jobs/{original['id']}/snapshot").status_code == 200
     assert client.post(f"/api/jobs/{original['id']}/cancel").status_code == 409
