@@ -9,7 +9,6 @@ import {
   getConfig,
   jobDualUrl,
   jobMonoUrl,
-  jobSnapshotUrl,
   listJobs,
   retryJob,
   uploadJob,
@@ -173,9 +172,8 @@ export default function JobsView() {
               取消
             </Button>
           )}
-          {job.has_dual_pdf && <a href={jobDualUrl(job.id)}>下载双语对照 PDF</a>}
           {job.has_mono_pdf && <a href={jobMonoUrl(job.id)}>下载纯译文 PDF</a>}
-          {job.has_snapshot && <a href={jobSnapshotUrl(job.id)}>下载术语快照</a>}
+          {job.has_dual_pdf && <a href={jobDualUrl(job.id)}>下载双语对照 PDF</a>}
           {canRetry(job) && (
             <Button type="link" size="small" onClick={() => onRetry(job)}>
               重试
