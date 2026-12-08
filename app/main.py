@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api import candidates as candidates_api
 from app.api import jobs as jobs_api
 from app.api import terms
 from app.cleanup import cleanup_loop
@@ -57,6 +58,7 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
 
     app.include_router(terms.router)
     app.include_router(jobs_api.router)
+    app.include_router(candidates_api.router)
 
     @app.get("/api/config")
     def get_config():

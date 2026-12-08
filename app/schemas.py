@@ -141,3 +141,51 @@ class JobOut(BaseModel):
             has_snapshot=job.snapshot_path is not None,
             files_purged=job.files_purged_at is not None,
         )
+
+
+class CandidateOut(BaseModel):
+    id: int
+    zh: str
+    en: str
+    source_job_id: int | None
+    source_filename: str | None
+    created_at: datetime
+
+
+class ApproveItem(BaseModel):
+    """通过一条候选术语；未传 zh/en 时用候选原值。"""
+
+    id: int
+    zh: str | None = Field(default=None, max_length=500)
+    en: str | None = Field(default=None, max_length=500)
+    applicable_direction: ApplicableDirection = ApplicableDirection.both
+    note: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("zh", "en")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+
+class ApproveRequest(BaseModel):
+    items: list[ApproveItem]
+
+
+class CandidateConflictOut(BaseModel):
+    id: int
+    conflicts: list[ConflictOut]
+
+
+class ApproveResult(BaseModel):
+    approved: list[int]
+    conflicts: list[CandidateConflictOut]
+    missing: list[int]
+
+
+class RejectRequest(BaseModel):
+    ids: list[int]

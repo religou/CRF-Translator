@@ -15,6 +15,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.candidates import import_auto_extracted
 from app.config import AppSettings
 from app.enums import ApplicableDirection, JobStatus, TranslationDirection
 from app.models import Term, TranslationJob, utcnow
@@ -396,4 +397,19 @@ class JobRunner:
             logger.exception("翻译任务 %s 完成后的处理失败", job_id)
 
     async def _after_success(self, job_id: int, result) -> None:
-        """翻译成功后的扩展点（FEAT-003 在此导入自动抽取的候选术语）。"""
+        """翻译成功后：开启自动术语抽取的任务把抽取结果导入待审核列表。异常只记录，不改任务状态。"""
+        try:
+            path = getattr(result, "auto_extracted_glossary_path", None)
+            if path is None or not Path(path).is_file():
+                return
+            imported = await asyncio.to_thread(self._import_candidates, job_id, Path(path))
+            logger.info("翻译任务 %s 导入候选术语 %s 条", job_id, imported)
+        except Exception:
+            logger.exception("翻译任务 %s 导入候选术语失败", job_id)
+
+    def _import_candidates(self, job_id: int, path: Path) -> int:
+        with self._session_factory() as session:
+            job = session.get(TranslationJob, job_id)
+            if job is None or not job.auto_extract_terms:
+                return 0
+            return import_auto_extracted(session, job, path)
