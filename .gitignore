@@ -1,0 +1,10 @@
+.env
+/data/
+*.pdf
+!tests/fixtures/*.pdf
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+.mysql_pw.tmp
