@@ -4,7 +4,7 @@
 
 术语库、术语、适用方向、候选术语、术语快照、翻译方向、翻译任务、双语对照 PDF、纯译文 PDF 等名词的定义见 [GLOSSARY.md](GLOSSARY.md)。
 
-技术栈：FastAPI + SQLAlchemy 2.0 + Alembic + MySQL 8（后端），Vue 3 + TypeScript + Element Plus（前端，构建后由后端在 8000 端口提供）。
+技术栈：FastAPI + SQLAlchemy 2.0 + Alembic + MySQL 8（后端），React 19 + TypeScript + Ant Design 6（前端，构建后由后端在 8000 端口提供）。
 
 ## 本地开发
 

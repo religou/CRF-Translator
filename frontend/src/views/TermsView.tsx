@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useState } from 'react'
+import axios from 'axios'
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Upload } from 'antd'
+import type { TableColumnsType } from 'antd'
+import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
+import {
+  APPLICABLE_DIRECTION_OPTIONS,
+  createTerm,
+  deleteTerm,
+  describeConflict,
+  errorMessage,
+  formatTime,
+  importTerms,
+  listTerms,
+  termsExportUrl,
+  termsTemplateUrl,
+  updateTerm,
+} from '../api'
+import type { ApplicableDirection, Conflict, Term, TermInput } from '../api'
+
+interface TermForm {
+  zh: string
+  en: string
+  applicable_direction: ApplicableDirection
+  note?: string
+}
+
+const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '' }
+
+export default function TermsView() {
+  const { message, modal } = App.useApp()
+
+  const [terms, setTerms] = useState<Term[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [q, setQ] = useState('')
+  const [query, setQuery] = useState('')
+  const [directionFilter, setDirectionFilter] = useState<ApplicableDirection | undefined>()
+  const [loading, setLoading] = useState(false)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const data = await listTerms({
+        q: query || undefined,
+        applicable_direction: directionFilter,
+        page,
+        page_size: pageSize,
+      })
+      setTerms(data.items)
+      setTotal(data.total)
+    } catch (err) {
+      message.error(errorMessage(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [message, query, directionFilter, page, pageSize])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  function search() {
+    setPage(1)
+    setQuery(q.trim())
+  }
+
+  // 新增 / 编辑
+  const [form] = Form.useForm<TermForm>()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [formConflicts, setFormConflicts] = useState<Conflict[]>([])
+
+  function openCreate() {
+    setEditingId(null)
+    form.setFieldsValue(EMPTY_FORM)
+    setFormConflicts([])
+    setDialogOpen(true)
+  }
+
+  function openEdit(term: Term) {
+    setEditingId(term.id)
+    form.setFieldsValue({
+      zh: term.zh,
+      en: term.en,
+      applicable_direction: term.applicable_direction,
+      note: term.note ?? '',
+    })
+    setFormConflicts([])
+    setDialogOpen(true)
+  }
+
+  async function save() {
+    let values: TermForm
+    try {
+      values = await form.validateFields()
+    } catch {
+      return
+    }
+    const note = values.note?.trim()
+    const body: TermInput = {
+      zh: values.zh,
+      en: values.en,
+      applicable_direction: values.applicable_direction,
+      note: note ? note : null,
+    }
+    setSaving(true)
+    setFormConflicts([])
+    try {
+      if (editingId == null) {
+        await createTerm(body)
+        message.success('已新增术语')
+      } else {
+        await updateTerm(editingId, body)
+        message.success('已保存术语')
+      }
+      setDialogOpen(false)
+      await load()
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setFormConflicts(err.response.data?.detail?.conflicts ?? [])
+      }
+      message.error(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function onDelete(term: Term) {
+    modal.confirm({
+      title: '删除术语',
+      content: `确定删除术语“${term.zh} / ${term.en}”吗？`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deleteTerm(term.id)
+          message.success('已删除术语')
+          await load()
+        } catch (err) {
+          message.error(errorMessage(err))
+        }
+      },
+    })
+  }
+
+  // 导入
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState<{ title: string; items: string[] } | null>(null)
+
+  async function onImport(raw: File) {
+    if (!raw.name.toLowerCase().endsWith('.xlsx')) {
+      message.error('只接受 .xlsx 文件')
+      return false
+    }
+    setImporting(true)
+    try {
+      const result = await importTerms(raw)
+      message.success(`已导入 ${result.imported} 条术语`)
+      if (page === 1 && query === q.trim()) await load()
+      else search()
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined
+      if (status === 409 && detail?.conflicts) {
+        setImportError({ title: detail.message, items: (detail.conflicts as Conflict[]).map(describeConflict) })
+      } else if (status === 422 && detail?.invalid_rows) {
+        setImportError({
+          title: detail.message,
+          items: (detail.invalid_rows as { row: number; reason: string }[]).map((r) => `第 ${r.row} 行：${r.reason}`),
+        })
+      } else {
+        message.error(errorMessage(err))
+      }
+    } finally {
+      setImporting(false)
+    }
+    return false // 已自行上传，阻止 Upload 组件再次上传
+  }
+
+  const columns: TableColumnsType<Term> = [
+    { title: '中文', dataIndex: 'zh' },
+    { title: '英文', dataIndex: 'en' },
+    { title: '适用方向', dataIndex: 'applicable_direction_label', width: 110 },
+    { title: '备注', dataIndex: 'note' },
+    { title: '最后修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
+    {
+      title: '操作',
+      width: 140,
+      render: (_, term) => (
+        <Space size={0}>
+          <Button type="link" size="small" onClick={() => openEdit(term)}>
+            编辑
+          </Button>
+          <Button type="link" size="small" danger onClick={() => onDelete(term)}>
+            删除
+          </Button>
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <Card title="术语库">
+      <div className="toolbar">
+        <Input
+          placeholder="搜索中文或英文"
+          allowClear
+          style={{ width: 240 }}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onPressEnter={search}
+        />
+        <Select
+          placeholder="适用方向"
+          allowClear
+          style={{ width: 140 }}
+          options={APPLICABLE_DIRECTION_OPTIONS}
+          value={directionFilter}
+          onChange={(v) => {
+            setPage(1)
+            setDirectionFilter(v)
+          }}
+        />
+        <Button onClick={search}>搜索</Button>
+        <span className="spacer" />
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          新增术语
+        </Button>
+        <Button icon={<DownloadOutlined />} href={termsTemplateUrl()}>
+          下载模板
+        </Button>
+        <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
+          <Button icon={<UploadOutlined />} loading={importing}>
+            导入
+          </Button>
+        </Upload>
+        <Button icon={<DownloadOutlined />} href={termsExportUrl()}>
+          导出
+        </Button>
+      </div>
+      <Table<Term>
+        rowKey="id"
+        bordered
+        loading={loading}
+        columns={columns}
+        dataSource={terms}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
+          showTotal: (n) => `共 ${n} 条`,
+          onChange: (p, size) => {
+            if (size !== pageSize) {
+              setPageSize(size)
+              setPage(1)
+            } else {
+              setPage(p)
+            }
+          },
+        }}
+      />
+
+      <Modal
+        title={editingId == null ? '新增术语' : '编辑术语'}
+        open={dialogOpen}
+        width={520}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saving}
+        onOk={save}
+        onCancel={() => setDialogOpen(false)}
+        forceRender
+      >
+        <Form form={form} labelCol={{ flex: '90px' }} initialValues={EMPTY_FORM}>
+          <Form.Item
+            label="中文"
+            name="zh"
+            rules={[{ required: true, whitespace: true, message: '请输入中文' }]}
+          >
+            <Input maxLength={500} />
+          </Form.Item>
+          <Form.Item
+            label="英文"
+            name="en"
+            rules={[{ required: true, whitespace: true, message: '请输入英文' }]}
+          >
+            <Input maxLength={500} />
+          </Form.Item>
+          <Form.Item label="适用方向" name="applicable_direction">
+            <Select options={APPLICABLE_DIRECTION_OPTIONS} />
+          </Form.Item>
+          <Form.Item label="备注" name="note">
+            <Input.TextArea maxLength={1000} rows={3} />
+          </Form.Item>
+        </Form>
+        {formConflicts.length > 0 && (
+          <Alert
+            type="error"
+            title="与术语库中已有术语冲突"
+            description={formConflicts.map((c, i) => (
+              <div key={i}>{describeConflict(c)}</div>
+            ))}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        title="导入失败"
+        open={importError != null}
+        width={640}
+        onCancel={() => setImportError(null)}
+        footer={
+          <Button type="primary" onClick={() => setImportError(null)}>
+            知道了
+          </Button>
+        }
+      >
+        <p>{importError?.title}</p>
+        <ul style={{ maxHeight: 400, overflow: 'auto' }}>
+          {importError?.items.map((text, i) => (
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      </Modal>
+    </Card>
+  )
+}
