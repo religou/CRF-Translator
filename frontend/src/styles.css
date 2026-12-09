@@ -24,6 +24,12 @@ body {
   padding: 16px 24px;
 }
 
+.footer {
+  text-align: center;
+  color: rgba(0, 0, 0, 0.45);
+  padding: 12px 24px;
+}
+
 .toolbar {
   display: flex;
   gap: 8px;

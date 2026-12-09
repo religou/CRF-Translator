@@ -116,7 +116,7 @@ export function errorMessage(err: unknown): string {
   return String(err)
 }
 
-export async function getConfig(): Promise<{ max_upload_mb: number }> {
+export async function getConfig(): Promise<{ max_upload_mb: number; app_version: string }> {
   return (await http.get('/api/config')).data
 }
 

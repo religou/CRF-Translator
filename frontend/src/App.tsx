@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Layout, Menu } from 'antd'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { getConfig } from './api'
 import JobsView from './views/JobsView'
 import TermsView from './views/TermsView'
 import CandidatesView from './views/CandidatesView'
@@ -13,6 +15,13 @@ const MENU_ITEMS = [
 export default function App() {
   const location = useLocation()
   const navigate = useNavigate()
+  const [version, setVersion] = useState('')
+
+  useEffect(() => {
+    getConfig()
+      .then((cfg) => setVersion(cfg.app_version))
+      .catch(() => setVersion(''))
+  }, [])
 
   return (
     <Layout className="layout">
@@ -36,6 +45,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/jobs" replace />} />
         </Routes>
       </Layout.Content>
+      <Layout.Footer className="footer">{version}</Layout.Footer>
     </Layout>
   )
 }

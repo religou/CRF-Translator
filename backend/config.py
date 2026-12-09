@@ -24,6 +24,8 @@ class AppSettings(BaseSettings):
     # BabelDOC 默认跳过少于 5 个字符的文本，CRF 里 Sex、Unit、Yes 这类短字段名会因此不翻译。
     min_text_length: int = 1
     max_upload_mb: int = 500
+    # 页面底部显示的版本号
+    app_version: str = "CRF Version V0.0.1"
     file_retention_days: int = 30
     data_dir: Path = Path("./data")
 
