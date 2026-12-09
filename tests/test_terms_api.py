@@ -7,7 +7,7 @@ def create(client, zh, en, direction="both", note=None):
 def test_config(client):
     resp = client.get("/api/config")
     assert resp.status_code == 200
-    assert resp.json() == {"max_upload_mb": 500, "app_version": "CRF Version V0.0.1"}
+    assert resp.json() == {"max_upload_mb": 500, "app_version": "CRF Translation V0.0.1"}
 
 
 def test_crud(client):
