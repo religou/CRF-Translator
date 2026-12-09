@@ -26,7 +26,10 @@ export default function App() {
   return (
     <Layout className="layout">
       <Layout.Header className="header">
-        <div className="brand">CRF 翻译</div>
+        <div className="brand">
+          <img src="/favicon.svg" alt="" className="brand-logo" />
+          CRF 翻译
+        </div>
         <Menu
           theme="dark"
           mode="horizontal"
