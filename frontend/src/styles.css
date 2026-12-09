@@ -17,10 +17,16 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
+  color: #000;
+  font-size: 18px;
+  font-weight: 700;
   white-space: nowrap;
+}
+
+/* 与页面同底色，去掉菜单自带的底边线 */
+.top-menu.ant-menu-horizontal {
+  border-bottom: none;
+  font-weight: 600;
 }
 
 .brand-logo {

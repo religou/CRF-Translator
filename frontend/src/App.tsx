@@ -31,8 +31,8 @@ export default function App() {
           CRF 翻译
         </div>
         <Menu
-          theme="dark"
           mode="horizontal"
+          className="top-menu"
           items={MENU_ITEMS}
           selectedKeys={[location.pathname]}
           onClick={({ key }) => navigate(key)}
