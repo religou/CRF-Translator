@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
-import { App, Button, Card, Input, Modal, Select, Space, Table, Upload } from 'antd'
+import { App, Button, Card, Input, Modal, Popover, Select, Space, Table, Typography, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { DownloadOutlined, UploadOutlined } from '@ant-design/icons'
+import { DownloadOutlined, QuestionCircleOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   APPLICABLE_DIRECTION_OPTIONS,
   approveCandidates,
@@ -14,6 +14,31 @@ import {
   rejectCandidates,
 } from '../api'
 import type { ApplicableDirection, Candidate, Conflict } from '../api'
+
+const RULES = (
+  <div style={{ maxWidth: 520, lineHeight: 1.8 }}>
+    <Typography.Text strong>从哪里来</Typography.Text>
+    <ul style={{ margin: '4px 0 8px', paddingLeft: 20 }}>
+      <li>上传 PDF 时打开“自动术语抽取”，翻译过程中由大模型从文档里抽取术语和译法。</li>
+      <li>翻译任务成功完成后自动加入本列表；“来源翻译任务”列是抽取它的文件。</li>
+      <li>术语库或本列表里已有的中英文组合不会重复加入（不区分大小写，忽略多余空格）。</li>
+    </ul>
+    <Typography.Text strong>怎么审核</Typography.Text>
+    <ul style={{ margin: '4px 0 8px', paddingLeft: 20 }}>
+      <li>通过：进入术语库，之后的翻译任务会按它翻译；中文、英文、适用方向、备注可先修改再通过。</li>
+      <li>通过时适用方向默认“双向”；若同一翻译方向上的原文与术语库已有术语重复，会提示冲突，不能通过。</li>
+      <li>驳回：从列表删除，不进入术语库。</li>
+      <li>候选术语本身不参与翻译，只有通过后才生效。</li>
+    </ul>
+    <Typography.Text strong>Excel 线下审核</Typography.Text>
+    <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+      <li>导出：下载当前搜索条件下的全部候选术语。</li>
+      <li>在“审核结果”列填“通过”或“驳回”，留空表示暂不处理；留空行改过的中英文会保存，适用方向和备注不保存。</li>
+      <li>导入：整批处理；只要有一行无效、编号不存在或与术语库冲突，整份文件都不导入，并列出原因。</li>
+      <li>导入不会新增候选术语。</li>
+    </ul>
+  </div>
+)
 
 interface Row extends Candidate {
   applicable_direction: ApplicableDirection
@@ -204,8 +229,22 @@ export default function CandidatesView() {
     },
   ]
 
+  const title = (
+    <Space size={12} wrap>
+      <span>候选术语</span>
+      <Typography.Text type="secondary" style={{ fontWeight: 'normal', fontSize: 13 }}>
+        由开启“自动术语抽取”的翻译任务产生，审核通过后进入术语库，驳回则删除
+      </Typography.Text>
+      <Popover title="候选术语规则" content={RULES} placement="bottomLeft">
+        <Typography.Link style={{ fontWeight: 'normal', fontSize: 13 }}>
+          <QuestionCircleOutlined /> 查看规则
+        </Typography.Link>
+      </Popover>
+    </Space>
+  )
+
   return (
-    <Card title="候选术语">
+    <Card title={title}>
       <div className="toolbar">
         <Input
           placeholder="搜索中文或英文"
