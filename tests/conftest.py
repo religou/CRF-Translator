@@ -20,6 +20,8 @@ def settings(tmp_path):
         openai_api_key="test-key",
         openai_model="test-model",
         data_dir=tmp_path / "data",
+        # 显式指定，不受开发机上 BASE_PATH 环境变量的影响
+        base_path="",
     )
 
 

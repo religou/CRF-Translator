@@ -48,4 +48,6 @@ uv run python scripts/compare_dual_pdfs.py --a <双语对照 PDF A> --b <双语�
 
 ## 部署
 
-Docker 单容器部署在 Linux 上，见 [docs/部署说明.md](docs/部署说明.md)。
+部署在 OneLogin 所在的服务器上，用 Docker 单容器运行，通过 `https://onelogin.hengrui.com/translator/` 访问，见 [deploy/deploy.md](deploy/deploy.md)。
+
+本地开发时应用在根路径下运行（`BASE_PATH` 留空）。前端用相对路径引用资源、从页面地址推出接口前缀，同一份构建产物在根路径和子路径下都能用。

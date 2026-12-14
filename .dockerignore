@@ -1,8 +1,12 @@
 .env
 .git
 .agents
-data
+.forks
+.pytest_cache
 .venv
+data
+docs
+tests
 **/node_modules
 frontend/dist
 *.pdf

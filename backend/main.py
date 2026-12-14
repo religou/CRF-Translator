@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import candidates as candidates_api
@@ -24,6 +24,12 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 
 
+def route_path(scope) -> str:
+    """去掉 root_path 前缀后的路径，与 Starlette 路由匹配时用的一致。"""
+    path, root = scope["path"], scope.get("root_path", "")
+    return path[len(root):] if root and path.startswith(root + "/") else path
+
+
 class UploadSizeLimitMiddleware:
     """按 Content-Length 提前拒绝超限的上传。
 
@@ -36,7 +42,7 @@ class UploadSizeLimitMiddleware:
         self.settings = settings
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/api/jobs":
+        if scope["type"] == "http" and scope["method"] == "POST" and route_path(scope) == "/api/jobs":
             length = dict(scope["headers"]).get(b"content-length", b"")
             limit_mb = self.settings.max_upload_mb
             if length.isdigit() and int(length) > limit_mb * 1024 * 1024 + MULTIPART_OVERHEAD_BYTES:
@@ -44,6 +50,34 @@ class UploadSizeLimitMiddleware:
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
+
+
+class BasePathMiddleware:
+    """部署在子路径（如 /translator）下时使用。
+
+    反向代理带着前缀原样转发，这里把前缀记为 root_path、路径保持不变，Starlette 路由会去掉前缀再匹配。
+    不带前缀的请求返回 404；访问前缀本身时跳转到带 / 的地址，让前端的相对路径资源能正确解析。
+    """
+
+    def __init__(self, app, base_path: str):
+        self.app = app
+        self.base_path = base_path
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        path = scope["path"]
+        if path.startswith(self.base_path + "/"):
+            await self.app(dict(scope, root_path=self.base_path), receive, send)
+            return
+        if path == self.base_path and scope["type"] == "http":
+            query = scope.get("query_string", b"").decode("latin-1")
+            target = self.base_path + "/" + (f"?{query}" if query else "")
+            response = RedirectResponse(target, status_code=307)
+        else:
+            response = JSONResponse({"detail": "Not Found"}, status_code=404)
+        await response(scope, receive, send)
 
 
 def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAPI:
@@ -83,6 +117,9 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
     app.state.session_factory = make_session_factory(engine)
     app.state.translate_fn = translate_fn
     app.add_middleware(UploadSizeLimitMiddleware, settings=settings)
+    if settings.base_path:
+        # 后添加的中间件在最外层，先处理前缀，内层看到的已经是设好 root_path 的请求。
+        app.add_middleware(BasePathMiddleware, base_path=settings.base_path)
 
     app.include_router(terms.router)
     app.include_router(jobs_api.router)

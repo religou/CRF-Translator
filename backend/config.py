@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,6 +31,16 @@ class AppSettings(BaseSettings):
     app_version: str = "CRF Translation V0.0.1"
     file_retention_days: int = 30
     data_dir: Path = Path("./data")
+    # 部署在子路径下时填写，如 /translator（反向代理带着前缀原样转发）；本地开发留空。
+    base_path: str = ""
+
+    @field_validator("base_path")
+    @classmethod
+    def _normalize_base_path(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if value and not value.startswith("/"):
+            raise ValueError("BASE_PATH 必须以 / 开头，如 /translator")
+        return value
 
 
 @lru_cache

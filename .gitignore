@@ -10,3 +10,4 @@ dist/
 .mysql_pw.tmp
 .agents/
 frontend/dist/
+deploy/offline-assets/*.zip

@@ -27,7 +27,7 @@ export default function App() {
     <Layout className="layout">
       <Layout.Header className="header">
         <div className="brand">
-          <img src="/favicon.svg" alt="" className="brand-logo" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="brand-logo" />
           CRF 翻译
         </div>
         <Menu

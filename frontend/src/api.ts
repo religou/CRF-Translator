@@ -1,6 +1,16 @@
 import axios from 'axios'
 
-export const http = axios.create({ baseURL: '' })
+/**
+ * 应用所在的路径前缀：部署在 /translator/ 下时为 "/translator"，在根路径下时为 ""。
+ * 页面路由用 HashRouter，地址栏的路径部分就是应用根路径，所以从当前页面地址推出前缀，
+ * 同一份构建产物在根路径和子路径下都能用。
+ */
+export const basePath = new URL('.', window.location.href).pathname.replace(/\/$/, '')
+
+/** 给 /api/... 这类以 / 开头的路径加上前缀，用于下载链接。 */
+export const withBase = (path: string) => `${basePath}${path}`
+
+export const http = axios.create({ baseURL: basePath })
 
 export type ApplicableDirection = 'both' | 'en2zh' | 'zh2en'
 export type TranslationDirection = 'en2zh' | 'zh2en'
@@ -145,8 +155,8 @@ export async function importTerms(file: File): Promise<{ imported: number }> {
   return (await http.post('/api/terms/import', form)).data
 }
 
-export const termsExportUrl = () => '/api/terms/export'
-export const termsTemplateUrl = () => '/api/terms/template'
+export const termsExportUrl = () => withBase('/api/terms/export')
+export const termsTemplateUrl = () => withBase('/api/terms/template')
 
 // 翻译任务
 export async function listJobs(params: ListParams): Promise<Page<Job>> {
@@ -171,9 +181,9 @@ export async function retryJob(id: number): Promise<Job> {
   return (await http.post(`/api/jobs/${id}/retry`)).data
 }
 
-export const jobDualUrl = (id: number) => `/api/jobs/${id}/dual`
-export const jobMonoUrl = (id: number) => `/api/jobs/${id}/mono`
-export const jobSnapshotUrl = (id: number) => `/api/jobs/${id}/snapshot`
+export const jobDualUrl = (id: number) => withBase(`/api/jobs/${id}/dual`)
+export const jobMonoUrl = (id: number) => withBase(`/api/jobs/${id}/mono`)
+export const jobSnapshotUrl = (id: number) => withBase(`/api/jobs/${id}/snapshot`)
 
 // 候选术语
 export async function listCandidates(params: ListParams): Promise<Page<Candidate>> {
@@ -189,7 +199,7 @@ export async function rejectCandidates(ids: number[]): Promise<{ rejected: numbe
 }
 
 export const candidatesExportUrl = (q?: string) =>
-  q ? `/api/candidates/export?q=${encodeURIComponent(q)}` : '/api/candidates/export'
+  withBase(q ? `/api/candidates/export?q=${encodeURIComponent(q)}` : '/api/candidates/export')
 
 export async function importCandidateReview(
   file: File,
