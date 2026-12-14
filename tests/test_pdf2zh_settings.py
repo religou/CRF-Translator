@@ -1,3 +1,4 @@
+import os
 from types import SimpleNamespace
 
 import openai.resources.chat.completions as chat_completions
@@ -5,7 +6,14 @@ import pytest
 from pdf2zh_next.translator import get_translator
 
 from backend.enums import TranslationDirection
-from backend.translation import TranslateRequest, build_pdf2zh_settings, describe_error, stage_label
+from backend.translation import (
+    TranslateRequest,
+    babeldoc_env,
+    build_pdf2zh_settings,
+    describe_error,
+    pdf2zh_translate,
+    stage_label,
+)
 
 
 def make_request(tmp_path, direction=TranslationDirection.en2zh, glossary=None, auto=False):
@@ -44,6 +52,43 @@ def test_settings_follow_direction_and_switches(settings, tmp_path):
     assert (s.translation.lang_in, s.translation.lang_out) == ("zh", "en")
     assert s.translation.glossaries == str(csv_path.resolve())
     assert s.translation.no_auto_extract_glossary is False
+
+
+def test_expand_before_shrink_defaults_on(settings):
+    assert settings.babeldoc_expand_before_shrink is True
+    assert babeldoc_env(settings) == {"BABELDOC_EXPAND_BEFORE_SHRINK": "1"}
+    off = settings.model_copy(update={"babeldoc_expand_before_shrink": False})
+    assert babeldoc_env(off) == {"BABELDOC_EXPAND_BEFORE_SHRINK": "0"}
+
+
+async def test_babeldoc_env_is_set_before_translation(settings, tmp_path, monkeypatch):
+    import pdf2zh_next.high_level as high_level
+
+    seen = []
+
+    async def fake_stream(pdf_settings, input_pdf):
+        seen.append(os.environ.get("BABELDOC_EXPAND_BEFORE_SHRINK"))
+        yield {"type": "finish"}
+
+    monkeypatch.setattr(high_level, "do_translate_async_stream", fake_stream)
+    monkeypatch.delenv("BABELDOC_EXPAND_BEFORE_SHRINK", raising=False)
+    off = settings.model_copy(update={"babeldoc_expand_before_shrink": False})
+    events = [e async for e in pdf2zh_translate(off, make_request(tmp_path))]
+    events += [e async for e in pdf2zh_translate(settings, make_request(tmp_path))]
+    assert events == [{"type": "finish"}] * 2
+    assert seen == ["0", "1"]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("1", True), ("0", False), (None, False)])
+def test_installed_babeldoc_reads_expand_env(raw, expected, monkeypatch):
+    # 原版 BabelDOC 没有这个选项；这里失败说明装的不是 vendor/wheels/ 里的 fork。
+    from babeldoc.format.pdf.translation_config import _resolve_expand_before_shrink
+
+    if raw is None:
+        monkeypatch.delenv("BABELDOC_EXPAND_BEFORE_SHRINK", raising=False)
+    else:
+        monkeypatch.setenv("BABELDOC_EXPAND_BEFORE_SHRINK", raw)
+    assert _resolve_expand_before_shrink(None) is expected
 
 
 def test_reasoning_effort_none_is_sent(settings, tmp_path, monkeypatch):

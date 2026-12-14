@@ -23,6 +23,9 @@ class AppSettings(BaseSettings):
     max_pages_per_part: int = 50
     # BabelDOC 默认跳过少于 5 个字符的文本，CRF 里 Sex、Unit、Yes 这类短字段名会因此不翻译。
     min_text_length: int = 1
+    # 译文放不下原文框时先保持字号扩框（不越过表格线），仍放不下才缩小字号。
+    # BabelDOC 原本先缩字号，表格里的短标签会变得很小。需要恒瑞 BabelDOC fork（ADR 0002）。
+    babeldoc_expand_before_shrink: bool = True
     max_upload_mb: int = 500
     # 页面底部显示的版本号
     app_version: str = "CRF Translation V0.0.1"

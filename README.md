@@ -1,6 +1,6 @@
 # PDF 术语翻译
 
-上传 PDF，按公司统一的术语库在中英文之间翻译，保留原排版，输出双语对照 PDF 和纯译文 PDF。PDF 解析与生成使用 [BabelDOC](https://github.com/funstory-ai/BabelDOC)（通过 pdf2zh_next 调用，见 `docs/adr/0001-通过-pdf2zh-next-调用-babeldoc.md`），大模型使用公司的 OpenAI 兼容网关。
+上传 PDF，按公司统一的术语库在中英文之间翻译，保留原排版，输出双语对照 PDF 和纯译文 PDF。PDF 解析与生成使用 [BabelDOC](https://github.com/funstory-ai/BabelDOC)（通过 pdf2zh_next 调用，见 `docs/adr/0001-通过-pdf2zh-next-调用-babeldoc.md`；用的是恒瑞 fork，wheel 在 `vendor/wheels/`，见 `docs/adr/0002-使用恒瑞-babeldoc-fork.md`），大模型使用公司的 OpenAI 兼容网关。
 
 术语库、术语、适用方向、候选术语、术语快照、翻译方向、翻译任务、双语对照 PDF、纯译文 PDF 等名词的定义见 [GLOSSARY.md](GLOSSARY.md)。
 

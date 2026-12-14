@@ -3,7 +3,7 @@
 # 部署说明见 docs/部署说明.md。
 #
 # 离线构建（构建机不能访问外网时）：
-#   1. 在一台联网机器上（同版本 babeldoc==0.7.1）执行：
+#   1. 在一台联网机器上（装 vendor/wheels/ 里同版本的 babeldoc，资源版本与上游 0.7.1 相同）执行：
 #        babeldoc --generate-offline-assets <目录>
 #      生成资源包（zip 文件），复制到构建上下文，例如 ./offline-assets/<资源包文件名>。
 #   2. 把下方 "RUN babeldoc --warmup" 替换为：
@@ -38,6 +38,8 @@ ENV UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy
 
 COPY pyproject.toml uv.lock .python-version ./
+# babeldoc 用恒瑞 fork 的 wheel（ADR 0002），uv.lock 按路径引用 vendor/wheels/
+COPY vendor/wheels ./vendor/wheels
 RUN uv sync --frozen --no-dev --no-install-project
 
 # COPY 多个目录到同一目标时会把目录内容摊平，所以逐个复制

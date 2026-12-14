@@ -1,0 +1,24 @@
+# 使用恒瑞 BabelDOC fork
+
+BabelDOC 0.7.1 排版时，译文放不下原文框就先按 5% 一档缩小字号，缩到 0.7 以下才扩框。CRF 表格里的短标签（如 Site Name → 研究中心名称）中文比英文宽，结果被缩到 6.5pt 左右，有的还会折行。BabelDOC 和 pdf2zh-next 都没有配置项能改变这个行为。
+
+所以应用改用恒瑞 fork（`.forks/babeldoc`，分支 `hengrui/0.7.1`，说明见其中的 `FORK.md`）。fork 在 0.7.1 上新增了 `expand_before_shrink` 选项：先保持字号往右、往下扩框，扩框时把表格线当作障碍物，仍放不下才缩小字号。另外，排成一行的译文会稍微上移，避免压到紧贴原文下方的表格线。选项默认关闭，关闭时输出和上游一致。
+
+CRF 全文 101 页实测：字号小于 9pt 的中文文字段从 393 处降到 29 处，最小字号从 3.0pt 升到 5.5pt，压线和超出页面的情况没有增加。
+
+## 做法
+
+- fork 的 wheel（Windows 和 Linux 各一个）提交在 `vendor/wheels/`，`pyproject.toml` 按平台用路径引用。离线也能构建，不依赖 fork 仓库的访问权限。
+- pdf2zh-next 不认识这个选项。BabelDOC fork 在未显式传参时读环境变量 `BABELDOC_EXPAND_BEFORE_SHRINK`，后端在调用 pdf2zh-next 之前，按应用配置项 `BABELDOC_EXPAND_BEFORE_SHRINK`（默认开）写入这个环境变量。
+
+## Considered Options
+
+- **wheel 放在 fork 仓库的 GitHub Release**：仓库是私有的，`uv sync` 和 Docker 构建下载时都需要 token。
+- **wheel 放在公司内部包仓库**：目前没有可用的。
+- **只在 `Dockerfile` 里写死环境变量**：本地开发要另外设置，和其他配置项的用法不一致。
+
+## Consequences
+
+- 每次修改 fork 都要递增版本号 `0.7.1+hengrui.N`，重新构建两个 wheel，替换 `vendor/wheels/` 里的文件，更新 `pyproject.toml` 里的路径，然后执行 `uv lock`。每个版本会让 git 仓库增大约 26 MB。
+- 只支持 Windows x86_64 和 Linux x86_64 两个平台（`pyproject.toml` 里的 `tool.uv.environments`）。
+- 上游合并同样的改动、且 pdf2zh-next 支持该版本后，应切回官方 babeldoc，删除 `vendor/wheels/`，这个 ADR 随之作废。

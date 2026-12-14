@@ -2,6 +2,7 @@
 
 pdf2zh_next 在函数内部延迟导入：导入它会连带加载 BabelDOC，应用启动和测试不需要承担这部分开销。
 """
+import os
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -55,10 +56,18 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
     )
 
 
+def babeldoc_env(app_settings: AppSettings) -> dict[str, str]:
+    """pdf2zh_next 不认识的 BabelDOC 排版选项，BabelDOC 在未显式传参时从这些环境变量读取。"""
+    return {"BABELDOC_EXPAND_BEFORE_SHRINK": "1" if app_settings.babeldoc_expand_before_shrink else "0"}
+
+
 async def pdf2zh_translate(app_settings: AppSettings, req: TranslateRequest) -> AsyncIterator[dict]:
     """默认 translate_fn：逐个产出 do_translate_async_stream 的事件。"""
     from pdf2zh_next.high_level import do_translate_async_stream
 
+    # pdf2zh_next 在子进程里构造 BabelDOC 配置，子进程启动时继承本进程的环境变量，
+    # 所以在调用前写入；.env 里的配置只有 AppSettings 读得到，不会自动进入环境变量。
+    os.environ.update(babeldoc_env(app_settings))
     settings = build_pdf2zh_settings(app_settings, req)
     async for event in do_translate_async_stream(settings, req.input_pdf):
         yield event

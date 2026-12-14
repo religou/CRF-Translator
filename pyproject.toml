@@ -14,7 +14,8 @@ dependencies = [
     "pydantic-settings",
     "openpyxl",
     "pdf2zh-next==2.10.2",
-    "babeldoc==0.7.1",
+    # 恒瑞 fork，wheel 在 vendor/wheels/，见 docs/adr/0002-使用恒瑞-babeldoc-fork.md
+    "babeldoc==0.7.1+hengrui.2",
 ]
 
 [dependency-groups]
@@ -26,6 +27,17 @@ dev = [
 
 [tool.uv]
 package = false
+# 只支持 Windows（本地开发）和 Linux x86_64（Docker 镜像）两个平台，各对应一个 vendor wheel
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.uv.sources]
+babeldoc = [
+    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux'" },
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
