@@ -146,8 +146,8 @@ wheels = [
 
 [[package]]
 name = "babeldoc"
-version = "0.7.1+hengrui.2"
-source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl" }
+version = "0.7.1+hengrui.3"
+source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-manylinux_2_28_x86_64.whl" }
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
@@ -186,7 +186,7 @@ dependencies = [
     { name = "xsdata", extra = ["cli", "lxml", "soap"] },
 ]
 wheels = [
-    { filename = "babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:e0900df68f1a32366f7d77c95447f55ca3dc10f1cc646766b06c9d82e26b6631" },
+    { filename = "babeldoc-0.7.1+hengrui.3-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:e92f273eaf6a257cd04a5088b5e288d20979b1221f46a910db6d6ebde5d99967" },
 ]
 
 [package.metadata]
@@ -232,8 +232,8 @@ provides-extras = ["cuda", "directml", "memray"]
 
 [[package]]
 name = "babeldoc"
-version = "0.7.1+hengrui.2"
-source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl" }
+version = "0.7.1+hengrui.3"
+source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-win_amd64.whl" }
 resolution-markers = [
     "platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
@@ -272,7 +272,7 @@ dependencies = [
     { name = "xsdata", extra = ["cli", "lxml", "soap"] },
 ]
 wheels = [
-    { filename = "babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl", hash = "sha256:a46c3899738d11019b4650ca1bdea31666b3e4b87f0f04ff5fb184e0094282af" },
+    { filename = "babeldoc-0.7.1+hengrui.3-cp310-abi3-win_amd64.whl", hash = "sha256:7292fb06b8f1af90ba9a152de0437d3639f23cc3e718398f18a38088f20ff5b2" },
 ]
 
 [package.metadata]
@@ -1156,8 +1156,8 @@ version = "2.10.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "azure-ai-translation-text" },
-    { name = "babeldoc", version = "0.7.1+hengrui.2", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "sys_platform != 'win32'" },
-    { name = "babeldoc", version = "0.7.1+hengrui.2", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "babeldoc", version = "0.7.1+hengrui.3", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "sys_platform != 'win32'" },
+    { name = "babeldoc", version = "0.7.1+hengrui.3", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "chardet" },
     { name = "deepl" },
     { name = "fastapi" },
@@ -1753,8 +1753,8 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "alembic" },
-    { name = "babeldoc", version = "0.7.1+hengrui.2", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "sys_platform != 'win32'" },
-    { name = "babeldoc", version = "0.7.1+hengrui.2", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
+    { name = "babeldoc", version = "0.7.1+hengrui.3", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-manylinux_2_28_x86_64.whl" }, marker = "sys_platform != 'win32'" },
+    { name = "babeldoc", version = "0.7.1+hengrui.3", source = { path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-win_amd64.whl" }, marker = "sys_platform == 'win32'" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "openpyxl" },
@@ -1776,9 +1776,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "alembic" },
-    { name = "babeldoc", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = "==0.7.1+hengrui.2" },
-    { name = "babeldoc", marker = "sys_platform == 'linux'", path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-manylinux_2_28_x86_64.whl" },
-    { name = "babeldoc", marker = "sys_platform == 'win32'", path = "vendor/wheels/babeldoc-0.7.1+hengrui.2-cp310-abi3-win_amd64.whl" },
+    { name = "babeldoc", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = "==0.7.1+hengrui.3" },
+    { name = "babeldoc", marker = "sys_platform == 'linux'", path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-manylinux_2_28_x86_64.whl" },
+    { name = "babeldoc", marker = "sys_platform == 'win32'", path = "vendor/wheels/babeldoc-0.7.1+hengrui.3-cp310-abi3-win_amd64.whl" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "openpyxl" },
