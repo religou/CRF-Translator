@@ -92,6 +92,10 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
     def get_config():
         return {"max_upload_mb": settings.max_upload_mb, "app_version": settings.app_version}
 
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
     # 前端静态文件必须在所有 /api 路由之后挂载，否则会遮住接口。
     dist_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     if dist_dir.is_dir():
