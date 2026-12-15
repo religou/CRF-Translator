@@ -57,8 +57,13 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
 
 
 def babeldoc_env(app_settings: AppSettings) -> dict[str, str]:
-    """pdf2zh_next 不认识的 BabelDOC 排版选项，BabelDOC 在未显式传参时从这些环境变量读取。"""
-    return {"BABELDOC_EXPAND_BEFORE_SHRINK": "1" if app_settings.babeldoc_expand_before_shrink else "0"}
+    """pdf2zh_next 不认识的 BabelDOC 选项，BabelDOC 在未显式传参时从这些环境变量读取。"""
+    options = {
+        "BABELDOC_EXPAND_BEFORE_SHRINK": app_settings.babeldoc_expand_before_shrink,
+        "BABELDOC_MERGE_CELL_LINES": app_settings.babeldoc_merge_cell_lines,
+        "BABELDOC_GLOSSARY_IGNORE_WHITESPACE": app_settings.babeldoc_glossary_ignore_whitespace,
+    }
+    return {name: "1" if enabled else "0" for name, enabled in options.items()}
 
 
 async def pdf2zh_translate(app_settings: AppSettings, req: TranslateRequest) -> AsyncIterator[dict]:

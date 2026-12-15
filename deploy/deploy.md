@@ -181,6 +181,8 @@ TRANSLATE_QPS=16
 MAX_PAGES_PER_PART=50
 MIN_TEXT_LENGTH=1
 BABELDOC_EXPAND_BEFORE_SHRINK=true
+BABELDOC_MERGE_CELL_LINES=true
+BABELDOC_GLOSSARY_IGNORE_WHITESPACE=true
 MAX_UPLOAD_MB=500
 APP_VERSION=CRF Translation V0.0.1
 FILE_RETENTION_DAYS=30
@@ -201,6 +203,8 @@ TZ=Asia/Shanghai
 | `MAX_PAGES_PER_PART`            | 否   | `50`                     | BabelDOC 分段处理的页数，不能小于 50                                                                                                                         |
 | `MIN_TEXT_LENGTH`               | 否   | `1`                      | 少于这个字符数的文本不翻译。BabelDOC 自带默认值是 5，会漏掉 Sex、Unit、Yes 这类短字段名                                                                      |
 | `BABELDOC_EXPAND_BEFORE_SHRINK` | 否   | `true`                   | 译文放不下原文框时，先保持字号往右、往下扩框（不越过表格线），仍放不下才缩小字号。设为 `false` 恢复 BabelDOC 原本的做法（先缩字号，表格里的短标签会变得很小） |
+| `BABELDOC_MERGE_CELL_LINES` | 否 | `true` | 表格单元格里折成多行的文字合成一段再翻译。设为 `false` 时每行单独翻译，窄列表头（如折成 Star / t / Dat / e 的 Start Date）会译成碎片 |
+| `BABELDOC_GLOSSARY_IGNORE_WHITESPACE` | 否 | `true` | 术语匹配时忽略空白，单元格合并后被拆开的词（如 `Star t Dat e`）也能命中术语库 |
 | `MAX_UPLOAD_MB`                 | 否   | `500`                    | 单个上传 PDF 的大小上限（MB）。调大时 Nginx 的 `client_max_body_size` 和公司代理的上限也要一起调                                                             |
 | `APP_VERSION`                   | 否   | `CRF Translation V0.0.1` | 页面底部显示的版本号                                                                                                                                         |
 | `FILE_RETENTION_DAYS`           | 否   | `30`                     | 上传的 PDF、双语对照 PDF 与纯译文 PDF 的保留天数，超期自动删除。术语快照永久保留                                                                             |
@@ -423,3 +427,4 @@ docker logs -f translator
 | 翻译任务失败，原因“大模型服务鉴权失败，请检查 API Key 配置”           | `OPENAI_API_KEY` 不对。改 `translator.env` 后要重新创建容器（第 10.1 节）                                                                                                         |
 | 翻译任务失败，原因“翻译进程异常退出”                                  | 多半是内存不够，翻译子进程被系统杀掉。用 `docker stats` 和 `dmesg \| grep -i oom` 确认，增加服务器内存                                                                            |
 | 译文里表格的短标签字号变得很小                                        | `BABELDOC_EXPAND_BEFORE_SHRINK` 被设成了 `false`，或装的不是恒瑞 fork 的 babeldoc                                                                                                 |
+| 窄列表头译成碎片（中英混杂，如"星 t 数据 e"）                         | `BABELDOC_MERGE_CELL_LINES` 被设成了 `false`，或装的 babeldoc 早于 `0.7.1+hengrui.4`                                                                                              |

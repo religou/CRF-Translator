@@ -26,6 +26,11 @@ class AppSettings(BaseSettings):
     # 译文放不下原文框时先保持字号扩框（不越过表格线），仍放不下才缩小字号。
     # BabelDOC 原本先缩字号，表格里的短标签会变得很小。需要恒瑞 BabelDOC fork（ADR 0002）。
     babeldoc_expand_before_shrink: bool = True
+    # 版面模型没给表格单元格文本框时，BabelDOC 把单元格里的每一行当成一段单独翻译，
+    # 窄列表头（如折成 Star/t/Dat/e 的 Start Date）会译不全。打开后同一单元格的行合成一段。
+    babeldoc_merge_cell_lines: bool = True
+    # 术语匹配时再去掉空白匹配一次，单元格合并后被拆开的词（Star t Dat e）也能命中术语库。
+    babeldoc_glossary_ignore_whitespace: bool = True
     max_upload_mb: int = 500
     # 页面底部显示的版本号
     app_version: str = "CRF Translation V0.0.1"

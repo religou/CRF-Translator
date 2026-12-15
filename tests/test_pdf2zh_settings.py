@@ -54,11 +54,23 @@ def test_settings_follow_direction_and_switches(settings, tmp_path):
     assert s.translation.no_auto_extract_glossary is False
 
 
-def test_expand_before_shrink_defaults_on(settings):
-    assert settings.babeldoc_expand_before_shrink is True
-    assert babeldoc_env(settings) == {"BABELDOC_EXPAND_BEFORE_SHRINK": "1"}
-    off = settings.model_copy(update={"babeldoc_expand_before_shrink": False})
-    assert babeldoc_env(off) == {"BABELDOC_EXPAND_BEFORE_SHRINK": "0"}
+BABELDOC_OPTIONS = {
+    "babeldoc_expand_before_shrink": "BABELDOC_EXPAND_BEFORE_SHRINK",
+    "babeldoc_merge_cell_lines": "BABELDOC_MERGE_CELL_LINES",
+    "babeldoc_glossary_ignore_whitespace": "BABELDOC_GLOSSARY_IGNORE_WHITESPACE",
+}
+
+
+def test_babeldoc_options_default_on(settings):
+    assert all(getattr(settings, field) is True for field in BABELDOC_OPTIONS)
+    assert babeldoc_env(settings) == {env: "1" for env in BABELDOC_OPTIONS.values()}
+
+
+@pytest.mark.parametrize(("field", "env"), BABELDOC_OPTIONS.items())
+def test_babeldoc_option_can_be_turned_off(settings, field, env):
+    off = settings.model_copy(update={field: False})
+    expected = {name: "1" for name in BABELDOC_OPTIONS.values()} | {env: "0"}
+    assert babeldoc_env(off) == expected
 
 
 async def test_babeldoc_env_is_set_before_translation(settings, tmp_path, monkeypatch):
@@ -89,6 +101,26 @@ def test_installed_babeldoc_reads_expand_env(raw, expected, monkeypatch):
     else:
         monkeypatch.setenv("BABELDOC_EXPAND_BEFORE_SHRINK", raw)
     assert _resolve_expand_before_shrink(None) is expected
+
+
+@pytest.mark.parametrize(
+    ("attribute", "env"),
+    [("merge_cell_lines", "BABELDOC_MERGE_CELL_LINES"),
+     ("glossary_ignore_whitespace", "BABELDOC_GLOSSARY_IGNORE_WHITESPACE")],
+)
+@pytest.mark.parametrize(("raw", "expected"), [("1", True), ("0", False), (None, False)])
+def test_installed_babeldoc_reads_cell_env(attribute, env, raw, expected, monkeypatch):
+    # 0.7.1+hengrui.4 起才有这两个选项；这里失败说明 vendor/wheels/ 里的 fork 版本太旧。
+    import inspect
+
+    from babeldoc.format.pdf.translation_config import TranslationConfig, _resolve_bool_option
+
+    if raw is None:
+        monkeypatch.delenv(env, raising=False)
+    else:
+        monkeypatch.setenv(env, raw)
+    assert attribute in inspect.signature(TranslationConfig).parameters
+    assert _resolve_bool_option(None, env) is expected
 
 
 def test_reasoning_effort_none_is_sent(settings, tmp_path, monkeypatch):
