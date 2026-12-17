@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { App, Button, Card, Form, Input, Progress, Radio, Space, Switch, Table, Typography, Upload } from 'antd'
+import { App, Button, Card, Form, Input, Progress, Radio, Space, Table, Typography, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { UploadOutlined } from '@ant-design/icons'
 import {
@@ -10,7 +10,6 @@ import {
   jobDualUrl,
   jobMonoUrl,
   listJobs,
-  retryJob,
   uploadJob,
 } from '../api'
 import type { Job, TranslationDirection } from '../api'
@@ -18,7 +17,6 @@ import type { Job, TranslationDirection } from '../api'
 const REFRESH_INTERVAL_MS = 3000
 
 const isActive = (job: Job) => job.status === 'queued' || job.status === 'running'
-const canRetry = (job: Job) => !isActive(job) && !job.files_purged
 
 export default function JobsView({ projectId }: { projectId: number }) {
   const { message } = App.useApp()
@@ -26,7 +24,6 @@ export default function JobsView({ projectId }: { projectId: number }) {
   const [maxUploadMb, setMaxUploadMb] = useState(500)
   const [file, setFile] = useState<File | null>(null)
   const [direction, setDirection] = useState<TranslationDirection | null>(null)
-  const [autoExtractTerms, setAutoExtractTerms] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadPercent, setUploadPercent] = useState(0)
 
@@ -101,7 +98,6 @@ export default function JobsView({ projectId }: { projectId: number }) {
     form.append('file', file)
     form.append('direction', direction)
     // 表格文字翻译开关不在界面上提供：BabelDOC 0.6.0 起忽略该参数，后端字段保留，按后端默认值处理
-    form.append('auto_extract_terms', String(autoExtractTerms))
     setUploading(true)
     setUploadPercent(0)
     try {
@@ -125,16 +121,6 @@ export default function JobsView({ projectId }: { projectId: number }) {
     try {
       await cancelJob(job.id)
       message.success('已取消翻译任务')
-      await fetchJobs(false)
-    } catch (err) {
-      message.error(errorMessage(err))
-    }
-  }
-
-  async function onRetry(job: Job) {
-    try {
-      await retryJob(job.id)
-      message.success('已重新创建翻译任务')
       await fetchJobs(false)
     } catch (err) {
       message.error(errorMessage(err))
@@ -174,11 +160,6 @@ export default function JobsView({ projectId }: { projectId: number }) {
           )}
           {job.has_mono_pdf && <a href={jobMonoUrl(job.id)}>下载纯译文 PDF</a>}
           {job.has_dual_pdf && <a href={jobDualUrl(job.id)}>下载双语对照 PDF</a>}
-          {canRetry(job) && (
-            <Button type="link" size="small" onClick={() => onRetry(job)}>
-              重试
-            </Button>
-          )}
         </Space>
       ),
     },
@@ -201,9 +182,6 @@ export default function JobsView({ projectId }: { projectId: number }) {
               <Radio value="en2zh">英译中</Radio>
               <Radio value="zh2en">中译英</Radio>
             </Radio.Group>
-          </Form.Item>
-          <Form.Item label="自动术语抽取">
-            <Switch checked={autoExtractTerms} onChange={setAutoExtractTerms} />
           </Form.Item>
         </Form>
         <Space style={{ marginTop: 16 }} size={16}>

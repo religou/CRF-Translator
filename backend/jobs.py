@@ -1,4 +1,4 @@
-"""翻译任务：上传建任务、查询、取消、重试，以及进程内单任务 FIFO 队列 JobRunner。
+"""翻译任务：上传建任务、查询、取消，以及进程内单任务 FIFO 队列 JobRunner。
 
 translation_jobs 表本身就是队列，按自增 id 先进先出。领取任务与取消排队任务都用带
 status 条件的 UPDATE，两者互斥。应用只有一个进程，同一时刻只运行一个翻译任务。
@@ -15,10 +15,10 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.candidates import import_auto_extracted
 from backend.config import AppSettings
 from backend.enums import JobStatus, TranslationDirection
 from backend.models import TranslationJob, utcnow
+from backend.project_termbase import fill_project_termbase
 from backend.snapshot import snapshot_rows, write_snapshot_csv
 from backend.termbase import all_terms
 from backend.translation import TranslateRequest, describe_error
@@ -52,7 +52,6 @@ def _new_job(
     direction: TranslationDirection,
     translate_table_text: bool,
     auto_extract_terms: bool,
-    retry_of_job_id: int | None = None,
 ) -> TranslationJob:
     return TranslationJob(
         project_id=project_id,
@@ -62,7 +61,6 @@ def _new_job(
         auto_extract_terms=auto_extract_terms,
         status=JobStatus.queued.value,
         progress=0,
-        retry_of_job_id=retry_of_job_id,
         created_at=utcnow(),
     )
 
@@ -74,8 +72,8 @@ def create_job_from_upload(
     upload: UploadFile,
     direction: TranslationDirection,
     translate_table_text: bool,
-    auto_extract_terms: bool,
 ) -> TranslationJob:
+    """项目里的翻译一律开启自动术语抽取，抽取结果在翻译成功后写进项目术语库（ADR 0004）。"""
     filename = Path(upload.filename or "").name[:255]
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="只接受 PDF 文件")
@@ -100,7 +98,7 @@ def create_job_from_upload(
         if head != b"%PDF-":
             raise HTTPException(status_code=415, detail="只接受 PDF 文件")
 
-        job = _new_job(project_id, filename, direction, translate_table_text, auto_extract_terms)
+        job = _new_job(project_id, filename, direction, translate_table_text, auto_extract_terms=True)
         session.add(job)
         session.flush()
         target = source_pdf_path(settings, job.id)
@@ -159,33 +157,6 @@ def cancel_job(session: Session, runner: "JobRunner", job_id: int) -> Translatio
         runner.request_cancel(job_id)
         return job
     raise HTTPException(status_code=409, detail="翻译任务已结束，无法取消")
-
-
-def retry_job(session: Session, settings: AppSettings, job_id: int) -> TranslationJob:
-    original = get_job_or_404(session, job_id)
-    source = source_pdf_path(settings, original.id)
-    if original.files_purged_at is not None or not source.exists():
-        raise HTTPException(status_code=410, detail="原文件已超过保留期限被清理，请重新上传")
-    job = _new_job(
-        original.project_id,
-        original.filename,
-        TranslationDirection(original.direction),
-        original.translate_table_text,
-        original.auto_extract_terms,
-        retry_of_job_id=original.id,
-    )
-    session.add(job)
-    session.flush()
-    target = source_pdf_path(settings, job.id)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        shutil.copyfile(source, target)
-        session.commit()
-    except BaseException:
-        session.rollback()
-        shutil.rmtree(target.parent, ignore_errors=True)
-        raise
-    return job
 
 
 def recover_interrupted(session: Session) -> int:
@@ -408,19 +379,24 @@ class JobRunner:
             logger.exception("翻译任务 %s 完成后的处理失败", job_id)
 
     async def _after_success(self, job_id: int, result) -> None:
-        """翻译成功后：开启自动术语抽取的任务存档抽取结果，并导入待审核列表。异常只记录，不改任务状态。"""
-        try:
-            path = getattr(result, "auto_extracted_glossary_path", None)
-            if path is None or not Path(path).is_file():
-                return
+        """翻译成功后：存档自动抽取术语表，并补全项目术语库。异常只记录，不改任务状态。"""
+        auto_terms: Path | None = None
+        path = getattr(result, "auto_extracted_glossary_path", None)
+        if path is not None and Path(path).is_file():
+            auto_terms = Path(path)
             try:
-                await asyncio.to_thread(self._archive_auto_terms, job_id, Path(path))
+                await asyncio.to_thread(self._archive_auto_terms, job_id, auto_terms)
             except Exception:
                 logger.exception("翻译任务 %s 存档自动抽取术语表失败", job_id)
-            imported = await asyncio.to_thread(self._import_candidates, job_id, Path(path))
-            logger.info("翻译任务 %s 导入候选术语 %s 条", job_id, imported)
+        try:
+            filled = await asyncio.to_thread(self._fill_project_termbase, job_id, auto_terms)
+            if filled is not None:
+                logger.info(
+                    "翻译任务 %s 写入项目术语库：全局术语 %s 条，自动抽取术语 %s 条",
+                    job_id, filled.from_global, filled.auto,
+                )
         except Exception:
-            logger.exception("翻译任务 %s 导入候选术语失败", job_id)
+            logger.exception("翻译任务 %s 写入项目术语库失败", job_id)
 
     def _archive_auto_terms(self, job_id: int, path: Path) -> None:
         """自动抽取的术语在翻译时生效，但不在术语快照里；存档一份，和术语快照一样不随保留期清理。"""
@@ -430,9 +406,12 @@ class JobRunner:
         shutil.copyfile(path, target)
         self._update(job_id, auto_terms_path=relative)
 
-    def _import_candidates(self, job_id: int, path: Path) -> int:
+    def _fill_project_termbase(self, job_id: int, auto_terms: Path | None):
         with self._session_factory() as session:
             job = session.get(TranslationJob, job_id)
-            if job is None or not job.auto_extract_terms:
-                return 0
-            return import_auto_extracted(session, job, path)
+            if job is None:
+                return None
+            snapshot = self._settings.data_dir / job.snapshot_path if job.snapshot_path else None
+            return fill_project_termbase(
+                session, job, source_pdf_path(self._settings, job_id), snapshot, auto_terms
+            )

@@ -55,7 +55,6 @@ def upload(client: httpx.Client, args: argparse.Namespace, project_id: int) -> d
             data={
                 "direction": args.direction,
                 "translate_table_text": str(args.table_text == "on").lower(),
-                "auto_extract_terms": str(args.auto_extract == "on").lower(),
             },
         )
     resp.raise_for_status()
@@ -89,7 +88,6 @@ def main() -> int:
     parser.add_argument("--pdf", required=True)
     parser.add_argument("--direction", default="en2zh", choices=["en2zh", "zh2en"])
     parser.add_argument("--table-text", default="on", choices=["on", "off"])
-    parser.add_argument("--auto-extract", default="off", choices=["on", "off"])
     parser.add_argument("--project", default="SHR-E2E", help="项目方案编号，不存在时新建")
     parser.add_argument("--project-term", action="append", default=[], help="项目术语 英文=中文，可多次")
     parser.add_argument("--out", help="双语对照 PDF 下载路径")

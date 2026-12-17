@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { App, Breadcrumb, Button, Card, Result, Spin, Tabs, Typography } from 'antd'
+import { App, Breadcrumb, Button, Card, Result, Spin, Tabs } from 'antd'
 import { Link, useParams, useSearchParams } from 'react-router'
 import axios from 'axios'
 import { errorMessage, getProject } from '../api'
 import type { Project } from '../api'
 import JobsView from './JobsView'
 import TermsView from './TermsView'
-import CandidatesView from './CandidatesView'
-import { ProjectDialog } from './ProjectsView'
 
-const TABS = ['jobs', 'terms', 'candidates'] as const
+const TABS = ['jobs', 'terms'] as const
 type TabKey = (typeof TABS)[number]
 
 export default function ProjectDetailView() {
@@ -21,7 +19,6 @@ export default function ProjectDetailView() {
 
   const [project, setProject] = useState<Project | null>(null)
   const [notFound, setNotFound] = useState(false)
-  const [dialogOpen, setDialogOpen] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -53,20 +50,7 @@ export default function ProjectDetailView() {
 
   return (
     <Card
-      title={
-        <div>
-          <Breadcrumb items={[{ title: <Link to="/projects">项目</Link> }, { title: project.code }]} />
-          <div style={{ marginTop: 4 }}>
-            {project.code}
-            {project.name && (
-              <Typography.Text type="secondary" style={{ fontWeight: 'normal', marginLeft: 12 }}>
-                {project.name}
-              </Typography.Text>
-            )}
-          </div>
-        </div>
-      }
-      extra={<Button onClick={() => setDialogOpen(true)}>编辑项目</Button>}
+      title={<Breadcrumb items={[{ title: <Link to="/projects">项目</Link> }, { title: project.code }]} />}
     >
       <Tabs
         activeKey={tab}
@@ -75,17 +59,7 @@ export default function ProjectDetailView() {
         items={[
           { key: 'jobs', label: '翻译任务', children: <JobsView projectId={projectId} /> },
           { key: 'terms', label: '项目术语库', children: <TermsView projectId={projectId} /> },
-          { key: 'candidates', label: '候选术语', children: <CandidatesView projectId={projectId} /> },
         ]}
-      />
-      <ProjectDialog
-        project={project}
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        onSaved={(saved) => {
-          setDialogOpen(false)
-          setProject(saved)
-        }}
       />
     </Card>
   )

@@ -1,17 +1,11 @@
-"""项目、项目术语库，以及项目对候选术语和术语快照的影响。默认项目（id=1，SHR-TEST-001）由 conftest 创建。"""
+"""项目与项目术语库。默认项目（id=1，SHR-TEST-001）由 conftest 创建。"""
 
-import csv
 from io import BytesIO
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 
-from backend import termbase
-from backend.candidates import import_auto_extracted
-from backend.enums import ApplicableDirection
-from backend.models import CandidateTerm, Term, TranslationJob, utcnow
-from backend.termbase import TermDraft
-from helpers import ensure_project
+from backend.models import Term, TranslationJob, utcnow
 
 P1 = "/api/projects/1"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -25,16 +19,6 @@ def add_job(session, project_id=1) -> TranslationJob:
     session.add(job)
     session.commit()
     return job
-
-
-def add_candidate(session, zh, en, project_id=1) -> int:
-    c = CandidateTerm(
-        project_id=project_id, zh=zh, en=en, zh_key=termbase.normalize_key(zh),
-        en_key=termbase.normalize_key(en), source_job_id=None, created_at=utcnow(),
-    )
-    session.add(c)
-    session.commit()
-    return c.id
 
 
 def xlsx(rows) -> bytes:
@@ -90,7 +74,7 @@ def test_delete_only_empty_project(client, session):
 
 
 def test_unknown_project_is_404(client):
-    for path in ("/api/projects/999/terms", "/api/projects/999/jobs", "/api/projects/999/candidates"):
+    for path in ("/api/projects/999/terms", "/api/projects/999/jobs"):
         assert client.get(path).status_code == 404, path
 
 
@@ -123,17 +107,13 @@ def test_project_term_overrides_global(client):
     assert client.get("/api/terms").json()["items"][0]["overrides_global"] == []
 
 
-def test_project_term_same_as_global_is_rejected(client):
+def test_project_term_same_as_global_is_allowed(client):
     g = client.post("/api/terms", json={"zh": "不良事件", "en": "Adverse Event"}).json()
     resp = client.post(f"{P1}/terms", json={"zh": "不良事件", "en": "adverse  event"})
-    assert resp.status_code == 409
-    detail = resp.json()["detail"]
-    assert detail["message"] == "全局术语库已有该术语"
-    assert detail["conflicts"][0]["same_as_global"] is True
-    assert detail["conflicts"][0]["conflict_with"]["term_id"] == g["id"]
-    # 适用方向不同就不算相同
-    assert client.post(f"{P1}/terms", json={
-        "zh": "不良事件", "en": "Adverse Event", "applicable_direction": "en2zh"}).status_code == 201
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["same_as_global"]["id"] == g["id"]
+    assert (body["origin"], body["origin_label"], body["source_job_id"]) == ("manual", "人工", None)
 
 
 def test_global_term_added_later_marks_project_term(client):
@@ -170,62 +150,47 @@ def test_project_term_ids_are_scoped(client):
     assert client.delete(f"/api/terms/{p['id']}").status_code == 404
 
 
-def test_project_import_rejects_rows_same_as_global(client):
+def test_project_import_and_export(client):
     client.post("/api/terms", json={"zh": "不良事件", "en": "Adverse Event"})
     data = xlsx([["不良事件", "Adverse Event", "双向", None], ["访视", "Visit", "双向", None]])
-    resp = client.post(f"{P1}/terms/import", files={"file": ("t.xlsx", data, XLSX)})
-    assert resp.status_code == 409
-    conflicts = resp.json()["detail"]["conflicts"]
-    assert [(c["row"], c["same_as_global"]) for c in conflicts] == [(2, True)]
-    assert client.get(f"{P1}/terms").json()["total"] == 0
-    data = xlsx([["不良事件", "AE", "双向", None], ["访视", "Visit", "双向", None]])
     assert client.post(f"{P1}/terms/import", files={"file": ("t.xlsx", data, XLSX)}).json() == {"imported": 2}
-    assert client.get(f"{P1}/terms/export").status_code == 200
+    items = client.get(f"{P1}/terms").json()["items"]
+    assert {t["origin"] for t in items} == {"manual"}
+    exported = load_workbook(BytesIO(client.get(f"{P1}/terms/export").content)).active
+    header = [c.value for c in exported[1]]
+    assert header[-1] == "来源"
+    assert [c.value for c in exported[2]][-1] == "人工"
+    # 全局术语库的导出没有来源列
+    header = [c.value for c in load_workbook(BytesIO(client.get("/api/terms/export").content)).active[1]]
+    assert "来源" not in header
 
 
-# ---------- 候选术语 ----------
+def test_origin_filter_bulk_delete_and_edit(client, session):
+    job = add_job(session)
+    session.add_all([
+        Term(project_id=1, zh="访视", en="Visit", applicable_direction="en2zh", zh_key="访视", en_key="visit",
+             origin="auto", source_job_id=job.id, updated_at=utcnow()),
+        Term(project_id=1, zh="剂量", en="Dose", applicable_direction="both", zh_key="剂量", en_key="dose",
+             origin="global", source_job_id=job.id, updated_at=utcnow()),
+    ])
+    session.commit()
+    manual = client.post(f"{P1}/terms", json={"zh": "单位", "en": "Unit"}).json()
 
-def test_approved_candidate_goes_to_project_termbase(client, session):
-    cid = add_candidate(session, "访视", "Visit")
-    assert client.post(f"{P1}/candidates/approve", json={"items": [{"id": cid}]}).json()["approved"] == [cid]
-    term = session.scalars(select(Term)).one()
-    assert term.project_id == 1
-    assert client.get("/api/terms").json()["total"] == 0
+    auto = client.get(f"{P1}/terms", params={"origin": "auto"}).json()
+    assert auto["total"] == 1
+    item = auto["items"][0]
+    assert (item["origin_label"], item["source_job_id"], item["source_filename"]) == ("自动抽取", job.id, "crf.pdf")
 
+    # 只改备注，来源不变；改了译法，来源改为人工、不再关联任务
+    resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "访视", "en": "Visit", "applicable_direction": "en2zh", "note": "已看"})
+    assert (resp.json()["origin"], resp.json()["source_job_id"]) == ("auto", job.id)
+    resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "随访", "en": "Visit", "applicable_direction": "en2zh"})
+    assert (resp.json()["origin"], resp.json()["source_job_id"]) == ("manual", None)
 
-def test_candidate_may_override_global_but_not_duplicate_it(client, session):
-    client.post("/api/terms", json={"zh": "不良事件", "en": "Adverse Event"})
-    same = add_candidate(session, "不良事件", "Adverse Event")
-    override = add_candidate(session, "不良反应", "adverse event")
-    body = client.post(f"{P1}/candidates/approve", json={"items": [{"id": same}, {"id": override}]}).json()
-    assert body["approved"] == [override]
-    assert body["conflicts"][0]["id"] == same
-    assert body["conflicts"][0]["conflicts"][0]["same_as_global"] is True
-
-
-def test_candidates_are_scoped_to_project(client, session):
-    other = ensure_project(session, "SHR-OTHER")
-    mine = add_candidate(session, "访视", "Visit")
-    theirs = add_candidate(session, "剂量", "Dose", project_id=other)
-    assert [c["id"] for c in client.get(f"{P1}/candidates").json()["items"]] == [mine]
-    body = client.post(f"{P1}/candidates/approve", json={"items": [{"id": theirs}]}).json()
-    assert body["missing"] == [theirs]
-    assert client.post(f"{P1}/candidates/reject", json={"ids": [theirs]}).json() == {"rejected": 0}
-    assert session.get(CandidateTerm, theirs) is not None
-
-
-def test_import_dedups_within_project_only(session, tmp_path):
-    other = ensure_project(session, "SHR-OTHER")
-    termbase.create_term(session, None, TermDraft("受试者", "Subject", ApplicableDirection.both))
-    termbase.create_term(session, 1, TermDraft("剂量", "Dose", ApplicableDirection.both))
-    termbase.create_term(session, other, TermDraft("访视", "Visit", ApplicableDirection.both))
-    add_candidate(session, "单位", "Unit", project_id=other)
-    path = tmp_path / "auto.csv"
-    with path.open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(["source", "target", "tgt_lng"])
-        writer.writerows([["Subject", "受试者", "zh"], ["Dose", "剂量", "zh"], ["Visit", "访视", "zh"], ["Unit", "单位", "zh"]])
-    job = add_job(session, 1)
-    assert import_auto_extracted(session, job, path) == 2
-    rows = session.scalars(select(CandidateTerm).where(CandidateTerm.project_id == 1)).all()
-    assert sorted(c.en for c in rows) == ["Unit", "Visit"]
+    g = client.get(f"{P1}/terms", params={"origin": "global"}).json()["items"][0]
+    # 批量删除只删本项目的术语
+    other = client.post("/api/terms", json={"zh": "频率", "en": "Frequency"}).json()
+    resp = client.post(f"{P1}/terms/delete", json={"ids": [g["id"], manual["id"], other["id"], 9999]})
+    assert resp.json() == {"deleted": 2}
+    assert client.get(f"{P1}/terms").json()["total"] == 1
+    assert client.get("/api/terms").json()["total"] == 1

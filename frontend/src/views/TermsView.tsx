@@ -5,8 +5,10 @@ import type { TableColumnsType } from 'antd'
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   APPLICABLE_DIRECTION_OPTIONS,
+  TERM_ORIGIN_OPTIONS,
   createTerm,
   deleteTerm,
+  deleteTerms,
   describeConflict,
   errorMessage,
   formatTime,
@@ -17,7 +19,7 @@ import {
   termsTemplateUrl,
   updateTerm,
 } from '../api'
-import type { ApplicableDirection, Conflict, Term, TermInput } from '../api'
+import type { ApplicableDirection, Conflict, Term, TermInput, TermOrigin } from '../api'
 
 interface TermForm {
   zh: string
@@ -41,7 +43,9 @@ export default function TermsView({ projectId }: { projectId?: number }) {
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
   const [directionFilter, setDirectionFilter] = useState<ApplicableDirection | undefined>()
+  const [originFilter, setOriginFilter] = useState<TermOrigin | undefined>()
   const [loading, setLoading] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -49,17 +53,19 @@ export default function TermsView({ projectId }: { projectId?: number }) {
       const data = await listTerms(scope, {
         q: query || undefined,
         applicable_direction: directionFilter,
+        origin: originFilter,
         page,
         page_size: pageSize,
       })
       setTerms(data.items)
       setTotal(data.total)
+      setSelectedIds([])
     } catch (err) {
       message.error(errorMessage(err))
     } finally {
       setLoading(false)
     }
-  }, [message, scope, query, directionFilter, page, pageSize])
+  }, [message, scope, query, directionFilter, originFilter, page, pageSize])
 
   useEffect(() => {
     load()
@@ -151,6 +157,29 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     })
   }
 
+  function onDeleteSelected() {
+    if (!selectedIds.length) {
+      message.warning('请先选择术语')
+      return
+    }
+    modal.confirm({
+      title: '删除术语',
+      content: `确定删除选中的 ${selectedIds.length} 条术语吗？`,
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const result = await deleteTerms(scope, selectedIds)
+          message.success(`已删除 ${result.deleted} 条术语`)
+          await load()
+        } catch (err) {
+          message.error(errorMessage(err))
+        }
+      },
+    })
+  }
+
   function onMoveToGlobal(term: Term) {
     if (projectId == null) return
     modal.confirm({
@@ -215,7 +244,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     render: (_, term) => {
       if (term.same_as_global)
         return (
-          <Tooltip title="全局术语库后来加了完全相同的术语，这条项目术语可以删除">
+          <Tooltip title="全局术语库里有一条完全相同的术语">
             <Tag color="default">与全局相同</Tag>
           </Tooltip>
         )
@@ -238,6 +267,12 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     { title: '英文', dataIndex: 'en' },
     { title: '适用方向', dataIndex: 'applicable_direction_label', width: 110 },
     ...(isProject ? [globalColumn] : []),
+    ...(isProject
+      ? ([
+          { title: '来源', dataIndex: 'origin_label', width: 90 },
+          { title: '来源翻译任务', dataIndex: 'source_filename', ellipsis: true },
+        ] as TableColumnsType<Term>)
+      : []),
     { title: '备注', dataIndex: 'note' },
     { title: '最后修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
     {
@@ -248,7 +283,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           <Button type="link" size="small" onClick={() => openEdit(term)}>
             编辑
           </Button>
-          {isProject && (
+          {isProject && term.origin !== 'global' && (
             <Button type="link" size="small" onClick={() => onMoveToGlobal(term)}>
               移到全局
             </Button>
@@ -283,8 +318,26 @@ export default function TermsView({ projectId }: { projectId?: number }) {
             setDirectionFilter(v)
           }}
         />
+        {isProject && (
+          <Select
+            placeholder="来源"
+            allowClear
+            style={{ width: 120 }}
+            options={TERM_ORIGIN_OPTIONS}
+            value={originFilter}
+            onChange={(v) => {
+              setPage(1)
+              setOriginFilter(v)
+            }}
+          />
+        )}
         <Button onClick={search}>搜索</Button>
         <span className="spacer" />
+        {isProject && (
+          <Button danger onClick={onDeleteSelected}>
+            删除所选
+          </Button>
+        )}
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           新增术语
         </Button>
@@ -306,6 +359,11 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         loading={loading}
         columns={columns}
         dataSource={terms}
+        rowSelection={
+          isProject
+            ? { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys as number[]) }
+            : undefined
+        }
         pagination={{
           current: page,
           pageSize,

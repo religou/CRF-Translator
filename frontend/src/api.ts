@@ -15,6 +15,13 @@ export const http = axios.create({ baseURL: basePath })
 export type ApplicableDirection = 'both' | 'en2zh' | 'zh2en'
 export type TranslationDirection = 'en2zh' | 'zh2en'
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type TermOrigin = 'global' | 'auto' | 'manual'
+
+export const TERM_ORIGIN_OPTIONS: { value: TermOrigin; label: string }[] = [
+  { value: 'global', label: '全局' },
+  { value: 'auto', label: '自动抽取' },
+  { value: 'manual', label: '人工' },
+]
 
 export const APPLICABLE_DIRECTION_OPTIONS: { value: ApplicableDirection; label: string }[] = [
   { value: 'both', label: '双向' },
@@ -43,7 +50,12 @@ export interface Term {
   applicable_direction_label: string
   note: string | null
   updated_at: string
-  /** 只对项目术语有值：与之完全相同的全局术语 */
+  /** 以下只对项目术语有意义：来源和写入它的翻译任务 */
+  origin: TermOrigin
+  origin_label: string
+  source_job_id: number | null
+  source_filename: string | null
+  /** 与之完全相同的全局术语 */
   same_as_global: GlobalTermRef | null
   /** 只对项目术语有值：被它覆盖的全局术语 */
   overrides_global: GlobalTermRef[]
@@ -77,8 +89,6 @@ export interface Conflict {
   row: number | null
   term_id: number | null
   conflict_with: { row: number | null; term_id: number | null; zh: string; en: string }
-  /** true：全局术语库已有完全相同的术语（conflict_with 为那条全局术语） */
-  same_as_global: boolean
 }
 
 export interface Job {
@@ -102,29 +112,6 @@ export interface Job {
   has_mono_pdf: boolean
   has_snapshot: boolean
   files_purged: boolean
-}
-
-export interface Candidate {
-  id: number
-  zh: string
-  en: string
-  source_job_id: number | null
-  source_filename: string | null
-  created_at: string
-}
-
-export interface ApproveItem {
-  id: number
-  zh?: string
-  en?: string
-  applicable_direction: ApplicableDirection
-  note?: string | null
-}
-
-export interface ApproveResult {
-  approved: number[]
-  conflicts: { id: number; conflicts: Conflict[] }[]
-  missing: number[]
 }
 
 export interface ListParams {
@@ -186,7 +173,7 @@ const termsPath = (projectId: number | null) =>
 
 export async function listTerms(
   projectId: number | null,
-  params: ListParams & { applicable_direction?: ApplicableDirection },
+  params: ListParams & { applicable_direction?: ApplicableDirection; origin?: TermOrigin },
 ): Promise<Page<Term>> {
   return (await http.get(termsPath(projectId), { params })).data
 }
@@ -201,6 +188,10 @@ export async function updateTerm(projectId: number | null, id: number, body: Ter
 
 export async function deleteTerm(projectId: number | null, id: number): Promise<void> {
   await http.delete(`${termsPath(projectId)}/${id}`)
+}
+
+export async function deleteTerms(projectId: number | null, ids: number[]): Promise<{ deleted: number }> {
+  return (await http.post(`${termsPath(projectId)}/delete`, { ids })).data
 }
 
 export async function moveTermToGlobal(projectId: number, id: number): Promise<Term> {
@@ -239,46 +230,14 @@ export async function cancelJob(id: number): Promise<Job> {
   return (await http.post(`/api/jobs/${id}/cancel`)).data
 }
 
-export async function retryJob(id: number): Promise<Job> {
-  return (await http.post(`/api/jobs/${id}/retry`)).data
-}
-
 export const jobDualUrl = (id: number) => withBase(`/api/jobs/${id}/dual`)
 export const jobMonoUrl = (id: number) => withBase(`/api/jobs/${id}/mono`)
 export const jobSnapshotUrl = (id: number) => withBase(`/api/jobs/${id}/snapshot`)
-
-// 候选术语（按项目）
-const candidatesPath = (projectId: number) => `/api/projects/${projectId}/candidates`
-
-export async function listCandidates(projectId: number, params: ListParams): Promise<Page<Candidate>> {
-  return (await http.get(candidatesPath(projectId), { params })).data
-}
-
-export async function approveCandidates(projectId: number, items: ApproveItem[]): Promise<ApproveResult> {
-  return (await http.post(`${candidatesPath(projectId)}/approve`, { items })).data
-}
-
-export async function rejectCandidates(projectId: number, ids: number[]): Promise<{ rejected: number }> {
-  return (await http.post(`${candidatesPath(projectId)}/reject`, { ids })).data
-}
-
-export const candidatesExportUrl = (projectId: number, q?: string) =>
-  withBase(`${candidatesPath(projectId)}/export${q ? `?q=${encodeURIComponent(q)}` : ''}`)
-
-export async function importCandidateReview(
-  projectId: number,
-  file: File,
-): Promise<{ approved: number; rejected: number; updated: number }> {
-  const form = new FormData()
-  form.append('file', file)
-  return (await http.post(`${candidatesPath(projectId)}/import`, form)).data
-}
 
 /** 把一条冲突写成中文说明。 */
 export function describeConflict(c: Conflict): string {
   const other = c.conflict_with
   const prefix = c.row != null ? `第 ${c.row} 行：` : ''
-  if (c.same_as_global) return `${prefix}全局术语库已有完全相同的术语（${other.zh} / ${other.en}），不需要再加到项目术语库`
   const where = other.term_id != null ? `术语库中已有术语（${other.zh} / ${other.en}）` : `第 ${other.row} 行（${other.zh} / ${other.en}）`
   return `${prefix}${c.direction_label}方向原文“${c.source_text}”与${where}冲突`
 }

@@ -7,7 +7,7 @@
 双向术语同时占用英译中（原文=英文）和中译英（原文=中文）；
 仅英译中只占用英译中；仅中译英只占用中译英。
 项目术语库与全局术语库之间不要求唯一：原文相同、译法不同的项目术语覆盖全局术语（ADR 0003），
-但中文、英文和适用方向都与某条全局术语相同的项目术语没有意义，不允许保存。
+和全局术语完全相同的项目术语也允许（翻译后会把用到的全局术语复制进项目术语库，ADR 0004）。
 """
 
 import re
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from backend.enums import ApplicableDirection, TranslationDirection
+from backend.enums import ApplicableDirection, TermOrigin, TranslationDirection
 from backend.models import Term, utcnow
 
 # 所有术语库写操作（增删改、批量导入、候选术语通过）都在这把锁下执行。
@@ -48,7 +48,6 @@ class Conflict:
     """draft（ref）与 other（other_ref）在 direction 上的原文一侧表述相同。
 
     other_is_term 为 True 时 other_ref 是术语库中已有术语的 id，否则是同批草稿的 ref。
-    same_as_global 为 True 时 other 是一条与项目术语完全相同的全局术语。
     """
 
     ref: int | None
@@ -58,7 +57,6 @@ class Conflict:
     other_zh: str
     other_en: str
     other_is_term: bool
-    same_as_global: bool = False
 
 
 class TermConflictError(Exception):
@@ -123,32 +121,6 @@ def _identity(draft: TermDraft) -> tuple[str, str, ApplicableDirection]:
     return normalize_key(draft.zh), normalize_key(draft.en), draft.applicable_direction
 
 
-def find_same_as_global(
-    drafts: Sequence[TermDraft], global_terms: Iterable[TermDraft]
-) -> list[Conflict]:
-    """中文、英文（规范化后）和适用方向都与某条全局术语相同的项目术语草稿。"""
-    by_identity = {_identity(t): t for t in global_terms}
-    conflicts = []
-    for draft in drafts:
-        other = by_identity.get(_identity(draft))
-        if other is None:
-            continue
-        direction = source_keys(draft)[0][0]
-        conflicts.append(
-            Conflict(
-                ref=draft.ref,
-                direction=direction,
-                source_text=_source_text(draft, direction),
-                other_ref=other.ref,
-                other_zh=other.zh,
-                other_en=other.en,
-                other_is_term=True,
-                same_as_global=True,
-            )
-        )
-    return conflicts
-
-
 def term_to_draft(term: Term) -> TermDraft:
     return TermDraft(
         zh=term.zh,
@@ -176,21 +148,13 @@ def _nearby(session: Session, draft: TermDraft, project_id: int | None, exclude_
 
 def check_drafts(
     session: Session, drafts: Sequence[TermDraft], project_id: int | None,
-    existing: Iterable[TermDraft] | None = None,
 ) -> list[Conflict]:
-    """草稿写入 project_id 对应术语库前的全部冲突。existing 缺省时读取该术语库全部术语。"""
-    if existing is None:
-        existing = [term_to_draft(t) for t in all_terms(session, project_id)]
-    conflicts = find_conflicts(drafts, existing)
-    if project_id is not None:
-        conflicts += find_same_as_global(drafts, [term_to_draft(t) for t in all_terms(session, None)])
-    return conflicts
+    """草稿写入 project_id 对应术语库前的全部冲突。"""
+    return find_conflicts(drafts, [term_to_draft(t) for t in all_terms(session, project_id)])
 
 
 def _check_one(session: Session, draft: TermDraft, project_id: int | None, exclude_id: int | None) -> None:
     conflicts = find_conflicts([draft], _nearby(session, draft, project_id, exclude_id))
-    if project_id is not None:
-        conflicts += find_same_as_global([draft], _nearby(session, draft, None, None))
     if conflicts:
         raise TermConflictError(conflicts)
 
@@ -212,8 +176,13 @@ def apply_draft(term: Term, draft: TermDraft) -> None:
     term.updated_at = utcnow()
 
 
-def new_term(draft: TermDraft, project_id: int | None) -> Term:
-    term = Term(project_id=project_id)
+def new_term(
+    draft: TermDraft,
+    project_id: int | None,
+    origin: TermOrigin = TermOrigin.manual,
+    source_job_id: int | None = None,
+) -> Term:
+    term = Term(project_id=project_id, origin=origin.value, source_job_id=source_job_id)
     apply_draft(term, draft)
     return term
 
@@ -225,8 +194,11 @@ def list_terms(
     applicable_direction: ApplicableDirection | None = None,
     page: int = 1,
     page_size: int = 20,
+    origin: TermOrigin | None = None,
 ) -> tuple[list[Term], int]:
     conditions = [in_termbase(project_id)]
+    if origin is not None:
+        conditions.append(Term.origin == origin.value)
     if q and q.strip():
         q = q.strip()
         conditions.append(
@@ -271,7 +243,12 @@ def update_term(session: Session, project_id: int | None, term_id: int, draft: T
     with TERMBASE_WRITE_LOCK:
         term = get_term(session, project_id, term_id)
         _check_one(session, draft, project_id, term_id)
+        # 改了译法的项目术语算人工确认过：来源改为人工，不再关联写入它的任务。只改备注不算。
+        before = (term.zh, term.en, term.applicable_direction)
         apply_draft(term, draft)
+        if (term.zh, term.en, term.applicable_direction) != before:
+            term.origin = TermOrigin.manual.value
+            term.source_job_id = None
         session.commit()
         return term
 
@@ -281,6 +258,18 @@ def delete_term(session: Session, project_id: int | None, term_id: int) -> None:
         term = get_term(session, project_id, term_id)
         session.delete(term)
         session.commit()
+
+
+def delete_terms(session: Session, project_id: int | None, ids: Sequence[int]) -> int:
+    """批量删除，只删属于该术语库的；返回删除条数。"""
+    if not ids:
+        return 0
+    with TERMBASE_WRITE_LOCK:
+        terms = list(session.scalars(select(Term).where(in_termbase(project_id), Term.id.in_(list(ids)))))
+        for term in terms:
+            session.delete(term)
+        session.commit()
+        return len(terms)
 
 
 def bulk_insert(session: Session, project_id: int | None, drafts: Sequence[TermDraft]) -> int:
@@ -304,6 +293,8 @@ def move_to_global(session: Session, project_id: int, term_id: int) -> Term:
         if conflicts:
             raise TermConflictError(conflicts)
         term.project_id = None
+        term.origin = TermOrigin.manual.value
+        term.source_job_id = None
         term.updated_at = utcnow()
         session.commit()
         return term

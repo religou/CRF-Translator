@@ -11,7 +11,6 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import candidates as candidates_api
 from backend.api import jobs as jobs_api
 from backend.api import projects as projects_api
 from backend.api import terms
@@ -130,7 +129,6 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
     app.include_router(terms.project_router)
     app.include_router(jobs_api.router)
     app.include_router(jobs_api.project_router)
-    app.include_router(candidates_api.router)
 
     @app.get("/api/config")
     def get_config():

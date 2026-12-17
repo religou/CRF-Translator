@@ -45,27 +45,13 @@ class Term(Base):
     note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     zh_key: Mapped[str] = mapped_column(String(500), index=True)
     en_key: Mapped[str] = mapped_column(String(500), index=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-
-
-class CandidateTerm(Base):
-    """候选术语，属于来源翻译任务所在的项目。"""
-
-    __tablename__ = "candidate_terms"
-    __table_args__ = TABLE_ARGS
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    project_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("projects.id", ondelete="CASCADE"), index=True
-    )
-    zh: Mapped[str] = mapped_column(String(500))
-    en: Mapped[str] = mapped_column(String(500))
-    zh_key: Mapped[str] = mapped_column(String(500), index=True)
-    en_key: Mapped[str] = mapped_column(String(500), index=True)
+    # 术语来源（TermOrigin）：只对项目术语有意义，全局术语一律为 manual
+    origin: Mapped[str] = mapped_column(String(20), default="manual")
+    # 写入这条项目术语的翻译任务；人工新增、导入或改过译法的为空
     source_job_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("translation_jobs.id", ondelete="SET NULL"), nullable=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class TranslationJob(Base):

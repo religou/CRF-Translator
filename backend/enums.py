@@ -29,6 +29,25 @@ _APPLICABLE_DIRECTION_LABELS = {
 }
 
 
+class TermOrigin(str, Enum):
+    """术语来源：项目术语库里的术语是怎么进来的。"""
+
+    global_ = "global"
+    auto = "auto"
+    manual = "manual"
+
+    @property
+    def label(self) -> str:
+        return _TERM_ORIGIN_LABELS[self]
+
+
+_TERM_ORIGIN_LABELS = {
+    TermOrigin.global_: "全局",
+    TermOrigin.auto: "自动抽取",
+    TermOrigin.manual: "人工",
+}
+
+
 class TranslationDirection(str, Enum):
     """翻译方向。"""
 

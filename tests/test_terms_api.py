@@ -87,7 +87,6 @@ def test_create_conflict_returns_details(client):
                 "zh": "不良事件",
                 "en": "Adverse Event",
             },
-            "same_as_global": False,
         }
     ]
     assert client.get("/api/terms").json()["total"] == 1

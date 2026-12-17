@@ -1,4 +1,4 @@
-"""翻译任务接口：在项目里上传和列出任务；按任务 id 查看详情、取消、重试、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
+"""翻译任务接口：在项目里上传和列出任务；按任务 id 查看详情、取消、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
 
 from pathlib import Path
 
@@ -27,7 +27,6 @@ def create_job(
     project_id: int = Depends(existing_project_id),
     direction: TranslationDirection = Form(),
     translate_table_text: bool = Form(True),
-    auto_extract_terms: bool = Form(False),
     session: Session = Depends(get_session),
 ):
     job = jobs.create_job_from_upload(
@@ -37,7 +36,6 @@ def create_job(
         file,
         direction,
         translate_table_text,
-        auto_extract_terms,
     )
     request.app.state.runner.notify()
     return _job_out(session, job)
@@ -65,13 +63,6 @@ def get_job(job_id: int, session: Session = Depends(get_session)):
 @router.post("/{job_id}/cancel", response_model=JobOut)
 def cancel_job(job_id: int, request: Request, session: Session = Depends(get_session)):
     job = jobs.cancel_job(session, request.app.state.runner, job_id)
-    return _job_out(session, job)
-
-
-@router.post("/{job_id}/retry", response_model=JobOut, status_code=201)
-def retry_job(job_id: int, request: Request, session: Session = Depends(get_session)):
-    job = jobs.retry_job(session, request.app.state.settings, job_id)
-    request.app.state.runner.notify()
     return _job_out(session, job)
 
 

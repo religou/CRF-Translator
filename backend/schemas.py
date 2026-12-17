@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from backend.enums import ApplicableDirection, JobStatus, TranslationDirection
+from backend.enums import ApplicableDirection, JobStatus, TermOrigin, TranslationDirection
 from backend.models import Project, Term, TranslationJob
 from backend.termbase import Conflict, GlobalRelation, TermDraft
 from backend.translation import stage_label
@@ -60,13 +60,20 @@ class TermOut(BaseModel):
     applicable_direction_label: str
     note: str | None
     updated_at: datetime
-    # 只对项目术语有值：与之完全相同的全局术语，以及被它覆盖的全局术语
+    # 只对项目术语有意义：来源、写入它的翻译任务，以及和全局术语库的关系
+    origin: TermOrigin
+    origin_label: str
+    source_job_id: int | None
+    source_filename: str | None = None
     same_as_global: GlobalTermRef | None = None
     overrides_global: list[GlobalTermRef] = []
 
     @classmethod
-    def from_term(cls, term: Term, relation: GlobalRelation | None = None) -> "TermOut":
+    def from_term(
+        cls, term: Term, relation: GlobalRelation | None = None, source_filename: str | None = None
+    ) -> "TermOut":
         direction = ApplicableDirection(term.applicable_direction)
+        origin = TermOrigin(term.origin or TermOrigin.manual.value)
         return cls(
             id=term.id,
             zh=term.zh,
@@ -75,6 +82,10 @@ class TermOut(BaseModel):
             applicable_direction_label=direction.label,
             note=term.note,
             updated_at=term.updated_at,
+            origin=origin,
+            origin_label=origin.label,
+            source_job_id=term.source_job_id,
+            source_filename=source_filename,
             same_as_global=(
                 GlobalTermRef.from_term(relation.same_as_global)
                 if relation and relation.same_as_global else None
@@ -132,8 +143,6 @@ class ConflictOut(BaseModel):
     row: int | None = None
     term_id: int | None = None
     conflict_with: ConflictWith
-    # True：不是原文冲突，而是全局术语库已有完全相同的术语（conflict_with 为那条全局术语）
-    same_as_global: bool = False
 
     @classmethod
     def from_conflict(
@@ -150,7 +159,6 @@ class ConflictOut(BaseModel):
             row=row,
             term_id=term_id,
             conflict_with=other,
-            same_as_global=conflict.same_as_global,
         )
 
 
@@ -209,49 +217,5 @@ class JobOut(BaseModel):
         )
 
 
-class CandidateOut(BaseModel):
-    id: int
-    zh: str
-    en: str
-    source_job_id: int | None
-    source_filename: str | None
-    created_at: datetime
-
-
-class ApproveItem(BaseModel):
-    """通过一条候选术语；未传 zh/en 时用候选原值。"""
-
-    id: int
-    zh: str | None = Field(default=None, max_length=500)
-    en: str | None = Field(default=None, max_length=500)
-    applicable_direction: ApplicableDirection = ApplicableDirection.both
-    note: str | None = Field(default=None, max_length=1000)
-
-    @field_validator("zh", "en")
-    @classmethod
-    def _not_blank(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        if not value:
-            raise ValueError("不能为空")
-        return value
-
-
-class ApproveRequest(BaseModel):
-    items: list[ApproveItem]
-
-
-class CandidateConflictOut(BaseModel):
-    id: int
-    conflicts: list[ConflictOut]
-
-
-class ApproveResult(BaseModel):
-    approved: list[int]
-    conflicts: list[CandidateConflictOut]
-    missing: list[int]
-
-
-class RejectRequest(BaseModel):
+class DeleteTermsRequest(BaseModel):
     ids: list[int]

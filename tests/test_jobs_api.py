@@ -133,7 +133,8 @@ def test_upload_translate_and_download(client, settings, pdf_bytes):
     assert created["status_label"] == "排队中"
     assert created["direction_label"] == "英译中"
     assert created["translate_table_text"] is False
-    assert created["auto_extract_terms"] is False
+    # 项目里的翻译一律开启自动术语抽取（ADR 0004）
+    assert created["auto_extract_terms"] is True
     assert (settings.data_dir / "jobs" / str(created["id"]) / "source.pdf").read_bytes() == pdf_bytes
 
     job = wait_status(client, created["id"], "succeeded")
@@ -212,27 +213,15 @@ def test_not_found(client):
     assert client.get("/api/jobs/999/mono").status_code == 404
 
 
-def test_retry_and_purged(client, app, settings, pdf_bytes):
+def test_purged_files(client, app, settings, pdf_bytes):
     original = upload(client, pdf_bytes, direction="zh2en", auto_extract_terms="true").json()
     wait_status(client, original["id"], "succeeded")
-
-    resp = client.post(f"/api/jobs/{original['id']}/retry")
-    assert resp.status_code == 201
-    retried = resp.json()
-    assert retried["id"] != original["id"]
-    assert retried["direction"] == "zh2en" and retried["auto_extract_terms"] is True
-    assert (settings.data_dir / "jobs" / str(retried["id"]) / "source.pdf").read_bytes() == pdf_bytes
-    with app.state.session_factory() as session:
-        assert session.get(TranslationJob, retried["id"]).retry_of_job_id == original["id"]
-    wait_status(client, retried["id"], "succeeded")
+    assert client.post(f"/api/jobs/{original['id']}/retry").status_code in (404, 405)
 
     shutil.rmtree(settings.data_dir / "jobs" / str(original["id"]))
     with app.state.session_factory() as session:
         session.get(TranslationJob, original["id"]).files_purged_at = utcnow()
         session.commit()
-    resp = client.post(f"/api/jobs/{original['id']}/retry")
-    assert resp.status_code == 410
-    assert resp.json()["detail"] == "原文件已超过保留期限被清理，请重新上传"
     resp = client.get(f"/api/jobs/{original['id']}/dual")
     assert resp.status_code == 410
     assert resp.json()["detail"] == "文件已超过保留期限被清理"
