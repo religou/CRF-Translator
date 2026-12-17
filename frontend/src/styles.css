@@ -3,8 +3,14 @@ body {
   font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
+/* 整页固定为视口高度：顶部导航和底部版本号不动，只有中间的内容区域滚动 */
 .layout {
-  min-height: 100vh;
+  block-size: 100dvh;
+}
+
+.layout > .header,
+.layout > .footer {
+  flex: none;
 }
 
 .header {
@@ -37,6 +43,12 @@ body {
 
 .page {
   padding: 16px 24px;
+  /* Layout 是纵向 flex：min-block-size: 0 让内容区域能小于内容高度，从而自己滚动 */
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
 .footer {
