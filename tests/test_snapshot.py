@@ -5,11 +5,11 @@ from backend.models import Term
 from backend.snapshot import snapshot_rows, write_snapshot_csv
 
 
-def term(id, zh, en, direction):
-    return Term(id=id, zh=zh, en=en, applicable_direction=direction)
+def term(id, zh, en, direction, project_id=None):
+    return Term(id=id, zh=zh, en=en, applicable_direction=direction, project_id=project_id)
 
 
-TERMS = [
+GLOBAL = [
     term(3, "访视日期", "Visit Date", "zh2en"),
     term(1, "受试者编号", "Subject ID", "both"),
     term(2, "不良事件", "Adverse Event", "en2zh"),
@@ -22,28 +22,50 @@ def read_csv(path):
 
 
 def test_en2zh_rows():
-    assert snapshot_rows(TERMS, TranslationDirection.en2zh) == [
-        ("Subject ID", "受试者编号", "zh"),
-        ("Adverse Event", "不良事件", "zh"),
+    assert snapshot_rows(GLOBAL, [], TranslationDirection.en2zh) == [
+        ("Subject ID", "受试者编号", "zh", "global"),
+        ("Adverse Event", "不良事件", "zh", "global"),
     ]
 
 
 def test_zh2en_rows():
-    assert snapshot_rows(TERMS, TranslationDirection.zh2en) == [
-        ("受试者编号", "Subject ID", "en"),
-        ("访视日期", "Visit Date", "en"),
+    assert snapshot_rows(GLOBAL, [], TranslationDirection.zh2en) == [
+        ("受试者编号", "Subject ID", "en", "global"),
+        ("访视日期", "Visit Date", "en", "global"),
+    ]
+
+
+def test_project_terms_override_global_with_same_source():
+    project = [
+        # 原文大小写、空白不同也算同一原文
+        term(10, "受试者识别号", "subject  id", "both", project_id=1),
+        # 只在中译英生效，不影响英译中的 Adverse Event
+        term(11, "不良事件（AE）", "AE", "zh2en", project_id=1),
+    ]
+    assert snapshot_rows(GLOBAL, project, TranslationDirection.en2zh) == [
+        ("subject  id", "受试者识别号", "zh", "project"),
+        ("Adverse Event", "不良事件", "zh", "global"),
+    ]
+    assert snapshot_rows(GLOBAL, project, TranslationDirection.zh2en) == [
+        ("受试者识别号", "subject  id", "en", "project"),
+        ("不良事件（AE）", "AE", "en", "project"),
+        ("受试者编号", "Subject ID", "en", "global"),
+        ("访视日期", "Visit Date", "en", "global"),
     ]
 
 
 def test_csv_escapes_commas_and_quotes(tmp_path):
     path = tmp_path / "snap.csv"
-    rows = [('Dose, "mg/kg"', "剂量，“毫克/千克”", "zh")]
+    rows = [('Dose, "mg/kg"', "剂量，“毫克/千克”", "zh", "global")]
     write_snapshot_csv(path, rows)
     assert path.read_bytes().startswith(b"\xef\xbb\xbf")
-    assert read_csv(path) == [["source", "target", "tgt_lng"], ['Dose, "mg/kg"', "剂量，“毫克/千克”", "zh"]]
+    assert read_csv(path) == [
+        ["source", "target", "tgt_lng", "termbase"],
+        ['Dose, "mg/kg"', "剂量，“毫克/千克”", "zh", "global"],
+    ]
 
 
 def test_empty_termbase_writes_header_only(tmp_path):
     path = tmp_path / "sub" / "snap.csv"
-    write_snapshot_csv(path, snapshot_rows([], TranslationDirection.en2zh))
-    assert read_csv(path) == [["source", "target", "tgt_lng"]]
+    write_snapshot_csv(path, snapshot_rows([], [], TranslationDirection.en2zh))
+    assert read_csv(path) == [["source", "target", "tgt_lng", "termbase"]]

@@ -1,4 +1,4 @@
-"""翻译任务接口：上传、列表、详情、取消、重试、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
+"""翻译任务接口：在项目里上传和列出任务；按任务 id 查看详情、取消、重试、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
 
 from pathlib import Path
 
@@ -7,21 +7,24 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from backend import jobs
+from backend.api.terms import existing_project_id
 from backend.db import get_session
 from backend.enums import JobStatus, TranslationDirection
 from backend.schemas import JobOut, Page
 
 router = APIRouter(prefix="/api/jobs", tags=["翻译任务"])
+project_router = APIRouter(prefix="/api/projects/{project_id}/jobs", tags=["翻译任务"])
 
 
 def _job_out(session: Session, job) -> JobOut:
     return JobOut.from_job(job, jobs.queue_position(session, job))
 
 
-@router.post("", response_model=JobOut, status_code=201)
+@project_router.post("", response_model=JobOut, status_code=201)
 def create_job(
     request: Request,
     file: UploadFile,
+    project_id: int = Depends(existing_project_id),
     direction: TranslationDirection = Form(),
     translate_table_text: bool = Form(True),
     auto_extract_terms: bool = Form(False),
@@ -30,6 +33,7 @@ def create_job(
     job = jobs.create_job_from_upload(
         session,
         request.app.state.settings,
+        project_id,
         file,
         direction,
         translate_table_text,
@@ -39,8 +43,9 @@ def create_job(
     return _job_out(session, job)
 
 
-@router.get("", response_model=Page[JobOut])
+@project_router.get("", response_model=Page[JobOut])
 def list_jobs(
+    project_id: int = Depends(existing_project_id),
     q: str | None = None,
     page: int = 1,
     page_size: int = 20,
@@ -48,7 +53,7 @@ def list_jobs(
 ):
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
-    items, total = jobs.list_jobs(session, q, page, page_size)
+    items, total = jobs.list_jobs(session, project_id, q, page, page_size)
     return Page[JobOut](items=[JobOut.from_job(job, pos) for job, pos in items], total=total)
 
 

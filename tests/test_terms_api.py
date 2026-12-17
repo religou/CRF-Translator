@@ -73,7 +73,7 @@ def test_create_conflict_returns_details(client):
     resp = create(client, "不良反应", "adverse  EVENT", "en2zh")
     assert resp.status_code == 409
     detail = resp.json()["detail"]
-    assert detail["message"] == "与术语库中已有术语冲突"
+    assert detail["message"] == "与全局术语库中已有术语冲突"
     assert detail["conflicts"] == [
         {
             "direction": "en2zh",
@@ -87,6 +87,7 @@ def test_create_conflict_returns_details(client):
                 "zh": "不良事件",
                 "en": "Adverse Event",
             },
+            "same_as_global": False,
         }
     ]
     assert client.get("/api/terms").json()["total"] == 1

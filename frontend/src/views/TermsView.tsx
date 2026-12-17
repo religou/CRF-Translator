@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
-import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Upload } from 'antd'
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
@@ -12,6 +12,7 @@ import {
   formatTime,
   importTerms,
   listTerms,
+  moveTermToGlobal,
   termsExportUrl,
   termsTemplateUrl,
   updateTerm,
@@ -27,8 +28,11 @@ interface TermForm {
 
 const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '' }
 
-export default function TermsView() {
+/** projectId 缺省时是全局术语库；传入时是该项目的项目术语库（嵌在项目详情里，不带外框）。 */
+export default function TermsView({ projectId }: { projectId?: number }) {
   const { message, modal } = App.useApp()
+  const scope = projectId ?? null
+  const isProject = scope != null
 
   const [terms, setTerms] = useState<Term[]>([])
   const [total, setTotal] = useState(0)
@@ -42,7 +46,7 @@ export default function TermsView() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await listTerms({
+      const data = await listTerms(scope, {
         q: query || undefined,
         applicable_direction: directionFilter,
         page,
@@ -55,7 +59,7 @@ export default function TermsView() {
     } finally {
       setLoading(false)
     }
-  }, [message, query, directionFilter, page, pageSize])
+  }, [message, scope, query, directionFilter, page, pageSize])
 
   useEffect(() => {
     load()
@@ -110,10 +114,10 @@ export default function TermsView() {
     setFormConflicts([])
     try {
       if (editingId == null) {
-        await createTerm(body)
+        await createTerm(scope, body)
         message.success('已新增术语')
       } else {
-        await updateTerm(editingId, body)
+        await updateTerm(scope, editingId, body)
         message.success('已保存术语')
       }
       setDialogOpen(false)
@@ -137,11 +141,35 @@ export default function TermsView() {
       cancelText: '取消',
       onOk: async () => {
         try {
-          await deleteTerm(term.id)
+          await deleteTerm(scope, term.id)
           message.success('已删除术语')
           await load()
         } catch (err) {
           message.error(errorMessage(err))
+        }
+      },
+    })
+  }
+
+  function onMoveToGlobal(term: Term) {
+    if (projectId == null) return
+    modal.confirm({
+      title: '移到全局术语库',
+      content: `“${term.zh} / ${term.en}”将从本项目术语库移到全局术语库，对所有项目生效。确定移动吗？`,
+      okText: '移动',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await moveTermToGlobal(projectId, term.id)
+          message.success('已移到全局术语库')
+          await load()
+        } catch (err) {
+          const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined
+          if (detail?.conflicts?.length) {
+            message.error(`${detail.message}：${(detail.conflicts as Conflict[]).map(describeConflict).join('；')}`)
+          } else {
+            message.error(errorMessage(err))
+          }
         }
       },
     })
@@ -158,7 +186,7 @@ export default function TermsView() {
     }
     setImporting(true)
     try {
-      const result = await importTerms(raw)
+      const result = await importTerms(scope, raw)
       message.success(`已导入 ${result.imported} 条术语`)
       if (page === 1 && query === q.trim()) await load()
       else search()
@@ -181,20 +209,50 @@ export default function TermsView() {
     return false // 已自行上传，阻止 Upload 组件再次上传
   }
 
+  const globalColumn: TableColumnsType<Term>[number] = {
+    title: '与全局术语库',
+    width: 220,
+    render: (_, term) => {
+      if (term.same_as_global)
+        return (
+          <Tooltip title="全局术语库后来加了完全相同的术语，这条项目术语可以删除">
+            <Tag color="default">与全局相同</Tag>
+          </Tooltip>
+        )
+      if (!term.overrides_global.length) return null
+      return (
+        <Space orientation="vertical" size={2}>
+          <Tag color="orange">覆盖全局</Tag>
+          {term.overrides_global.map((g) => (
+            <span key={g.id} className="secondary">
+              全局译法：{g.zh} / {g.en}（{g.applicable_direction_label}）
+            </span>
+          ))}
+        </Space>
+      )
+    },
+  }
+
   const columns: TableColumnsType<Term> = [
     { title: '中文', dataIndex: 'zh' },
     { title: '英文', dataIndex: 'en' },
     { title: '适用方向', dataIndex: 'applicable_direction_label', width: 110 },
+    ...(isProject ? [globalColumn] : []),
     { title: '备注', dataIndex: 'note' },
     { title: '最后修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
     {
       title: '操作',
-      width: 140,
+      width: isProject ? 220 : 140,
       render: (_, term) => (
         <Space size={0}>
           <Button type="link" size="small" onClick={() => openEdit(term)}>
             编辑
           </Button>
+          {isProject && (
+            <Button type="link" size="small" onClick={() => onMoveToGlobal(term)}>
+              移到全局
+            </Button>
+          )}
           <Button type="link" size="small" danger onClick={() => onDelete(term)}>
             删除
           </Button>
@@ -203,8 +261,8 @@ export default function TermsView() {
     },
   ]
 
-  return (
-    <Card title="术语库">
+  const content = (
+    <>
       <div className="toolbar">
         <Input
           placeholder="搜索中文或英文"
@@ -230,7 +288,7 @@ export default function TermsView() {
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           新增术语
         </Button>
-        <Button icon={<DownloadOutlined />} href={termsTemplateUrl()}>
+        <Button icon={<DownloadOutlined />} href={termsTemplateUrl(scope)}>
           下载模板
         </Button>
         <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
@@ -238,7 +296,7 @@ export default function TermsView() {
             导入
           </Button>
         </Upload>
-        <Button icon={<DownloadOutlined />} href={termsExportUrl()}>
+        <Button icon={<DownloadOutlined />} href={termsExportUrl(scope)}>
           导出
         </Button>
       </div>
@@ -302,7 +360,7 @@ export default function TermsView() {
         {formConflicts.length > 0 && (
           <Alert
             type="error"
-            title="与术语库中已有术语冲突"
+            title="无法保存"
             description={formConflicts.map((c, i) => (
               <div key={i}>{describeConflict(c)}</div>
             ))}
@@ -328,6 +386,9 @@ export default function TermsView() {
           ))}
         </ul>
       </Modal>
-    </Card>
+    </>
   )
+
+  if (isProject) return content
+  return <Card title="全局术语库">{content}</Card>
 }

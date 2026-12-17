@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
-import { App, Button, Card, Input, Modal, Popover, Select, Space, Table, Typography, Upload } from 'antd'
+import { App, Button, Input, Modal, Popover, Select, Space, Table, Typography, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { DownloadOutlined, QuestionCircleOutlined, UploadOutlined } from '@ant-design/icons'
 import {
@@ -18,7 +18,9 @@ import type { ApplicableDirection, Candidate, Conflict } from '../api'
 const RULES = (
   <ul style={{ maxWidth: 420, margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
     <li>来源：开启“自动术语抽取”的翻译任务完成后，自动加入本列表。</li>
-    <li>通过：进入术语库，之后的翻译按它执行；可先修改再通过。</li>
+    <li>通过：进入本项目的项目术语库，之后本项目的翻译按它执行；可先修改再通过。</li>
+    <li>和全局术语库原文相同、译法不同的，通过后覆盖全局译法；和全局术语完全相同的不能通过。</li>
+    <li>要对所有项目生效：通过后在项目术语库里“移到全局”。</li>
     <li>驳回：直接删除。</li>
     <li>批量审核：导出 Excel，在“审核结果”列填“通过”或“驳回”后导入。</li>
   </ul>
@@ -30,7 +32,7 @@ interface Row extends Candidate {
   conflicts: string[]
 }
 
-export default function CandidatesView() {
+export default function CandidatesView({ projectId }: { projectId: number }) {
   const { message, modal } = App.useApp()
 
   const [rows, setRows] = useState<Row[]>([])
@@ -45,7 +47,7 @@ export default function CandidatesView() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await listCandidates({ q: query || undefined, page, page_size: pageSize })
+      const data = await listCandidates(projectId, { q: query || undefined, page, page_size: pageSize })
       setRows(data.items.map((c) => ({ ...c, applicable_direction: 'both', note: '', conflicts: [] })))
       setTotal(data.total)
       setSelectedIds([])
@@ -54,7 +56,7 @@ export default function CandidatesView() {
     } finally {
       setLoading(false)
     }
-  }, [message, query, page, pageSize])
+  }, [message, projectId, query, page, pageSize])
 
   useEffect(() => {
     load()
@@ -86,6 +88,7 @@ export default function CandidatesView() {
     }
     try {
       const result = await approveCandidates(
+        projectId,
         targets.map((r) => ({
           id: r.id,
           zh: r.zh.trim(),
@@ -101,7 +104,7 @@ export default function CandidatesView() {
       )
       removeRows(new Set([...result.approved, ...result.missing]))
       if (result.approved.length) message.success(`已通过 ${result.approved.length} 条`)
-      if (result.conflicts.length) message.error(`${result.conflicts.length} 条与术语库中已有术语冲突，未通过`)
+      if (result.conflicts.length) message.error(`${result.conflicts.length} 条与项目术语库冲突或与全局术语相同，未通过`)
     } catch (err) {
       message.error(errorMessage(err))
     }
@@ -120,7 +123,7 @@ export default function CandidatesView() {
       cancelText: '取消',
       onOk: async () => {
         try {
-          const result = await rejectCandidates(targets.map((r) => r.id))
+          const result = await rejectCandidates(projectId, targets.map((r) => r.id))
           removeRows(new Set(targets.map((r) => r.id)))
           message.success(`已驳回 ${result.rejected} 条`)
         } catch (err) {
@@ -143,7 +146,7 @@ export default function CandidatesView() {
     }
     setImporting(true)
     try {
-      const r = await importCandidateReview(raw)
+      const r = await importCandidateReview(projectId, raw)
       message.success(`导入完成：通过 ${r.approved} 条，驳回 ${r.rejected} 条，更新 ${r.updated} 条`)
       await load()
     } catch (err) {
@@ -213,22 +216,18 @@ export default function CandidatesView() {
     },
   ]
 
-  const title = (
-    <Space size={12} wrap>
-      <span>候选术语</span>
-      <Typography.Text type="secondary" style={{ fontWeight: 'normal', fontSize: 13 }}>
-        由开启“自动术语抽取”的翻译任务产生，审核通过后进入术语库，驳回则删除
-      </Typography.Text>
-      <Popover title="候选术语规则" content={RULES} placement="bottomLeft">
-        <Typography.Link style={{ fontWeight: 'normal', fontSize: 13 }}>
-          <QuestionCircleOutlined /> 查看规则
-        </Typography.Link>
-      </Popover>
-    </Space>
-  )
-
   return (
-    <Card title={title}>
+    <>
+      <Space size={12} wrap style={{ marginBottom: 12 }}>
+        <Typography.Text type="secondary">
+          由本项目开启“自动术语抽取”的翻译任务产生，审核通过后进入项目术语库，驳回则删除
+        </Typography.Text>
+        <Popover title="候选术语规则" content={RULES} placement="bottomLeft">
+          <Typography.Link>
+            <QuestionCircleOutlined /> 查看规则
+          </Typography.Link>
+        </Popover>
+      </Space>
       <div className="toolbar">
         <Input
           placeholder="搜索中文或英文"
@@ -251,7 +250,7 @@ export default function CandidatesView() {
             导入
           </Button>
         </Upload>
-        <Button icon={<DownloadOutlined />} href={candidatesExportUrl(query)}>
+        <Button icon={<DownloadOutlined />} href={candidatesExportUrl(projectId, query)}>
           导出
         </Button>
       </div>
@@ -311,6 +310,6 @@ export default function CandidatesView() {
           ))}
         </ul>
       </Modal>
-    </Card>
+    </>
   )
 }

@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from backend.config import AppSettings
 from backend.db import Base
 from backend.main import create_app
+from helpers import ensure_project
 
 
 async def _unused_translate_fn(*args, **kwargs):
@@ -29,6 +30,9 @@ def settings(tmp_path):
 def app(settings):
     app = create_app(settings, translate_fn=_unused_translate_fn)
     Base.metadata.create_all(app.state.engine)
+    with app.state.session_factory() as session:
+        # 默认项目，id 为 1：翻译任务、项目术语库、候选术语接口的测试都在这个项目下
+        ensure_project(session)
     yield app
     app.state.engine.dispose()
 

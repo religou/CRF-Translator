@@ -10,6 +10,9 @@ from fastapi.testclient import TestClient
 from backend.db import Base
 from backend.main import UploadSizeLimitMiddleware, create_app
 from backend.models import TranslationJob, utcnow
+from helpers import ensure_project
+
+JOBS = "/api/projects/1/jobs"
 
 
 async def instant_translate(settings, req):
@@ -34,6 +37,8 @@ async def instant_translate(settings, req):
 def app(settings):
     app = create_app(settings, translate_fn=instant_translate)
     Base.metadata.create_all(app.state.engine)
+    with app.state.session_factory() as session:
+        ensure_project(session)
     yield app
     app.state.engine.dispose()
 
@@ -50,7 +55,7 @@ def pdf_bytes():
 
 def upload(client, data, filename="crf.pdf", direction="en2zh", **form):
     return client.post(
-        "/api/jobs",
+        JOBS,
         files={"file": (filename, data, "application/pdf")},
         data={"direction": direction, **form},
     )
@@ -72,7 +77,7 @@ def test_rejects_non_pdf(client, settings, pdf_bytes):
     assert resp.json()["detail"] == "只接受 PDF 文件"
     assert upload(client, b"hello, not a pdf", filename="fake.pdf").status_code == 415
     assert list((settings.data_dir / "tmp").iterdir()) == []
-    assert client.get("/api/jobs").json()["total"] == 0
+    assert client.get(JOBS).json()["total"] == 0
 
 
 def test_rejects_too_large(client, settings):
@@ -104,18 +109,18 @@ async def test_size_limit_middleware_rejects_before_reading_body(settings):
         return {"type": "http", "method": "POST", "path": path, "headers": headers}
 
     too_large = 3 * 1024 * 1024
-    await middleware(scope("/api/jobs", too_large), receive, send)
+    await middleware(scope(JOBS, too_large), receive, send)
     assert reached == []
     assert sent[0]["status"] == 413
     assert "文件超过 1 MB 上限".encode() in sent[1]["body"]
 
-    await middleware(scope("/api/jobs", 1024), receive, send)
+    await middleware(scope(JOBS, 1024), receive, send)
     await middleware(scope("/api/terms/import", too_large), receive, send)
-    assert reached == ["/api/jobs", "/api/terms/import"]
+    assert reached == [JOBS, "/api/terms/import"]
 
 
 def test_direction_required(client, pdf_bytes):
-    resp = client.post("/api/jobs", files={"file": ("crf.pdf", pdf_bytes, "application/pdf")})
+    resp = client.post(JOBS, files={"file": ("crf.pdf", pdf_bytes, "application/pdf")})
     assert resp.status_code == 422
 
 
@@ -154,18 +159,47 @@ def test_upload_translate_and_download(client, settings, pdf_bytes):
     assert snapshot.headers["content-type"].startswith("text/csv")
     assert quote("样例 CRF-术语快照.csv") in snapshot.headers["content-disposition"]
     assert snapshot.content.decode("utf-8-sig").splitlines() == [
-        "source,target,tgt_lng",
-        "Subject ID,受试者识别号,zh",
+        "source,target,tgt_lng,termbase",
+        "Subject ID,受试者识别号,zh,global",
     ]
+
+
+def test_snapshot_merges_project_termbase(client, pdf_bytes):
+    client.post("/api/terms", json={"zh": "受试者识别号", "en": "Subject ID"})
+    client.post("/api/terms", json={"zh": "不良事件", "en": "Adverse Event"})
+    client.post("/api/projects/1/terms", json={"zh": "受试者编号", "en": "Subject ID"})
+    job = upload(client, pdf_bytes).json()
+    wait_status(client, job["id"], "succeeded")
+    snapshot = client.get(f"/api/jobs/{job['id']}/snapshot")
+    assert snapshot.content.decode("utf-8-sig").splitlines() == [
+        "source,target,tgt_lng,termbase",
+        "Subject ID,受试者编号,zh,project",
+        "Adverse Event,不良事件,zh,global",
+    ]
+
+
+def test_jobs_are_listed_per_project(client, pdf_bytes):
+    other = client.post("/api/projects", json={"code": "SHR-OTHER"}).json()["id"]
+    upload(client, pdf_bytes, filename="mine.pdf")
+    resp = client.post(
+        f"/api/projects/{other}/jobs",
+        files={"file": ("theirs.pdf", pdf_bytes, "application/pdf")},
+        data={"direction": "en2zh"},
+    )
+    assert resp.status_code == 201 and resp.json()["project_id"] == other
+    assert [j["filename"] for j in client.get(JOBS).json()["items"]] == ["mine.pdf"]
+    assert client.post(
+        "/api/projects/999/jobs", files={"file": ("x.pdf", pdf_bytes, "application/pdf")}, data={"direction": "en2zh"}
+    ).status_code == 404
 
 
 def test_search_by_filename(client, pdf_bytes):
     upload(client, pdf_bytes, filename="alpha.pdf")
     upload(client, pdf_bytes, filename="beta.pdf")
-    page = client.get("/api/jobs", params={"q": "alph"}).json()
+    page = client.get(JOBS, params={"q": "alph"}).json()
     assert page["total"] == 1
     assert page["items"][0]["filename"] == "alpha.pdf"
-    assert [item["filename"] for item in client.get("/api/jobs").json()["items"]] == [
+    assert [item["filename"] for item in client.get(JOBS).json()["items"]] == [
         "beta.pdf",
         "alpha.pdf",
     ]

@@ -4,10 +4,12 @@ from datetime import timedelta
 
 from backend.cleanup import purge_expired_files, purge_stale_uploads
 from backend.models import TranslationJob, utcnow
+from helpers import ensure_project
 
 
 def add_job(session, settings, status, age_days):
     job = TranslationJob(
+        project_id=ensure_project(session),
         filename="crf.pdf",
         direction="en2zh",
         translate_table_text=True,

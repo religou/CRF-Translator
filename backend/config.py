@@ -31,6 +31,9 @@ class AppSettings(BaseSettings):
     babeldoc_merge_cell_lines: bool = True
     # 术语匹配时再去掉空白匹配一次，单元格合并后被拆开的词（Star t Dat e）也能命中术语库。
     babeldoc_glossary_ignore_whitespace: bool = True
+    # 开启自动抽取术语时，BabelDOC 原本只用自动抽取的术语翻译，术语快照不生效。
+    # 打开后术语快照照常生效，原文相同时优先于自动抽取的术语（ADR 0003）。
+    babeldoc_keep_glossaries_with_auto_extract: bool = True
     max_upload_mb: int = 500
     # 页面底部显示的版本号
     app_version: str = "CRF Translation V0.0.1"

@@ -62,6 +62,7 @@ def babeldoc_env(app_settings: AppSettings) -> dict[str, str]:
         "BABELDOC_EXPAND_BEFORE_SHRINK": app_settings.babeldoc_expand_before_shrink,
         "BABELDOC_MERGE_CELL_LINES": app_settings.babeldoc_merge_cell_lines,
         "BABELDOC_GLOSSARY_IGNORE_WHITESPACE": app_settings.babeldoc_glossary_ignore_whitespace,
+        "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT": app_settings.babeldoc_keep_glossaries_with_auto_extract,
     }
     return {name: "1" if enabled else "0" for name, enabled in options.items()}
 

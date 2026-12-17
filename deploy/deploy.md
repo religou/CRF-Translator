@@ -19,7 +19,7 @@ OneLogin 已经按它的部署文档（`OneLogin/deploy/deploy.md`）部署好�
 ```
 
 - 应用容器 `translator`：一个进程同时提供接口、前端页面和翻译任务队列。翻译任务通过公司大模型网关翻译，BabelDOC 在容器里解析和生成 PDF。**只能运行一个实例、一个 worker**：任务队列和术语库的写锁都在进程内，多实例会重复执行同一个任务。
-- 数据库容器 `translator-mysql`：术语库、候选术语和翻译任务记录。和 OneLogin 的 `onelogin-mysql` 分开，互不影响。
+- 数据库容器 `translator-mysql`：项目、全局术语库与项目术语库、候选术语和翻译任务记录。和 OneLogin 的 `onelogin-mysql` 分开，互不影响。
 - 应用容器同时加入两个 Docker 网络：`translator`（访问自己的 MySQL）和 `onelogin`（让 `onelogin-nginx` 能访问它）。应用和 MySQL 都不对外开端口。
 - `onelogin-nginx` 把 `/translator/` 开头的请求带着前缀原样转给应用，应用通过配置 `BASE_PATH=/translator` 处理这个前缀。公司代理不需要改。
 - HTTPS 证书和域名由公司统一反向代理负责。
@@ -183,6 +183,7 @@ MIN_TEXT_LENGTH=1
 BABELDOC_EXPAND_BEFORE_SHRINK=true
 BABELDOC_MERGE_CELL_LINES=true
 BABELDOC_GLOSSARY_IGNORE_WHITESPACE=true
+BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT=true
 MAX_UPLOAD_MB=500
 APP_VERSION=CRF Translation V0.0.1
 FILE_RETENTION_DAYS=30
@@ -205,6 +206,7 @@ TZ=Asia/Shanghai
 | `BABELDOC_EXPAND_BEFORE_SHRINK` | 否   | `true`                   | 译文放不下原文框时，先保持字号往右、往下扩框（不越过表格线），仍放不下才缩小字号。设为 `false` 恢复 BabelDOC 原本的做法（先缩字号，表格里的短标签会变得很小） |
 | `BABELDOC_MERGE_CELL_LINES` | 否 | `true` | 表格单元格里折成多行的文字合成一段再翻译。设为 `false` 时每行单独翻译，窄列表头（如折成 Star / t / Dat / e 的 Start Date）会译成碎片 |
 | `BABELDOC_GLOSSARY_IGNORE_WHITESPACE` | 否 | `true` | 术语匹配时忽略空白，单元格合并后被拆开的词（如 `Star t Dat e`）也能命中术语库 |
+| `BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT` | 否 | `true` | 开启“自动术语抽取”的任务照样按全局术语库和项目术语库翻译，原文相同时优先于自动抽取的术语。设为 `false` 时这类任务只用自动抽取的术语（BabelDOC 原本的做法） |
 | `MAX_UPLOAD_MB`                 | 否   | `500`                    | 单个上传 PDF 的大小上限（MB）。调大时 Nginx 的 `client_max_body_size` 和公司代理的上限也要一起调                                                             |
 | `APP_VERSION`                   | 否   | `CRF Translation V0.0.1` | 页面底部显示的版本号                                                                                                                                         |
 | `FILE_RETENTION_DAYS`           | 否   | `30`                     | 上传的 PDF、双语对照 PDF 与纯译文 PDF 的保留天数，超期自动删除。术语快照永久保留                                                                             |
@@ -309,9 +311,9 @@ docker logs --tail 20 onelogin-nginx                    # 能看到上面的请�
 
 ## 9. 上线验证
 
-1. 浏览器打开 `https://onelogin.hengrui.com/translator/`，能看到“翻译”“候选术语”“术语库”三个页面，页面底部显示版本号。
-2. 在“术语库”页面新增一条术语，刷新后仍在。
-3. 在“翻译”页面上传一个小的 CRF PDF，任务完成后能下载纯译文 PDF 和双语对照 PDF，译文里使用了术语库中的术语。
+1. 浏览器打开 `https://onelogin.hengrui.com/translator/`，顶部有“项目”“全局术语库”两个页面，页面底部显示版本号。
+2. 在“全局术语库”页面新增一条术语，刷新后仍在。
+3. 在“项目”页面新建一个项目，进入后在“翻译任务”标签页上传一个小的 CRF PDF，任务完成后能下载纯译文 PDF 和双语对照 PDF，译文里使用了全局术语库中的术语。
 4. 上传一个接近 500 MB 的 PDF，确认上传不会返回 413 或中途断开（验证 Nginx 和公司代理的上限，第 2.3 节）。
 5. 执行一次第 10.3 节的备份脚本，确认 `/data/translator/backup` 下生成了数据库和术语快照两个备份文件。
 

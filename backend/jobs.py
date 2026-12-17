@@ -17,9 +17,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.candidates import import_auto_extracted
 from backend.config import AppSettings
-from backend.enums import ApplicableDirection, JobStatus, TranslationDirection
-from backend.models import Term, TranslationJob, utcnow
+from backend.enums import JobStatus, TranslationDirection
+from backend.models import TranslationJob, utcnow
 from backend.snapshot import snapshot_rows, write_snapshot_csv
+from backend.termbase import all_terms
 from backend.translation import TranslateRequest, describe_error
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ def get_job_or_404(session: Session, job_id: int) -> TranslationJob:
 
 
 def _new_job(
+    project_id: int,
     filename: str,
     direction: TranslationDirection,
     translate_table_text: bool,
@@ -53,6 +55,7 @@ def _new_job(
     retry_of_job_id: int | None = None,
 ) -> TranslationJob:
     return TranslationJob(
+        project_id=project_id,
         filename=filename,
         direction=direction.value,
         translate_table_text=translate_table_text,
@@ -67,6 +70,7 @@ def _new_job(
 def create_job_from_upload(
     session: Session,
     settings: AppSettings,
+    project_id: int,
     upload: UploadFile,
     direction: TranslationDirection,
     translate_table_text: bool,
@@ -96,7 +100,7 @@ def create_job_from_upload(
         if head != b"%PDF-":
             raise HTTPException(status_code=415, detail="只接受 PDF 文件")
 
-        job = _new_job(filename, direction, translate_table_text, auto_extract_terms)
+        job = _new_job(project_id, filename, direction, translate_table_text, auto_extract_terms)
         session.add(job)
         session.flush()
         target = source_pdf_path(settings, job.id)
@@ -122,10 +126,10 @@ def queue_position(session: Session, job: TranslationJob) -> int | None:
 
 
 def list_jobs(
-    session: Session, q: str | None = None, page: int = 1, page_size: int = 20
+    session: Session, project_id: int, q: str | None = None, page: int = 1, page_size: int = 20
 ) -> tuple[list[tuple[TranslationJob, int | None]], int]:
-    """返回 ([(任务, 排队位置)], 总数)，id 倒序。"""
-    conditions = []
+    """返回项目内的 ([(任务, 排队位置)], 总数)，id 倒序。"""
+    conditions = [TranslationJob.project_id == project_id]
     if q and q.strip():
         conditions.append(TranslationJob.filename.contains(q.strip(), autoescape=True))
     total = session.scalar(select(func.count()).select_from(TranslationJob).where(*conditions)) or 0
@@ -163,6 +167,7 @@ def retry_job(session: Session, settings: AppSettings, job_id: int) -> Translati
     if original.files_purged_at is not None or not source.exists():
         raise HTTPException(status_code=410, detail="原文件已超过保留期限被清理，请重新上传")
     job = _new_job(
+        original.project_id,
         original.filename,
         TranslationDirection(original.direction),
         original.translate_table_text,
@@ -316,14 +321,10 @@ class JobRunner:
             session.commit()
 
     def _write_snapshot(self, job: TranslationJob) -> Path | None:
-        """生成术语快照并写 snapshot_path；该方向没有生效术语时返回 None（不传术语表）。"""
+        """合并全局术语库与项目术语库生成术语快照并写 snapshot_path；该方向没有生效术语时返回 None（不传术语表）。"""
         direction = TranslationDirection(job.direction)
-        applicable = [ApplicableDirection.both.value, direction.value]
         with self._session_factory() as session:
-            terms = session.scalars(
-                select(Term).where(Term.applicable_direction.in_(applicable)).order_by(Term.id)
-            )
-            rows = snapshot_rows(terms, direction)
+            rows = snapshot_rows(all_terms(session, None), all_terms(session, job.project_id), direction)
         relative = f"snapshots/job-{job.id}.csv"
         path = self._settings.data_dir / relative
         write_snapshot_csv(path, rows)
@@ -407,15 +408,27 @@ class JobRunner:
             logger.exception("翻译任务 %s 完成后的处理失败", job_id)
 
     async def _after_success(self, job_id: int, result) -> None:
-        """翻译成功后：开启自动术语抽取的任务把抽取结果导入待审核列表。异常只记录，不改任务状态。"""
+        """翻译成功后：开启自动术语抽取的任务存档抽取结果，并导入待审核列表。异常只记录，不改任务状态。"""
         try:
             path = getattr(result, "auto_extracted_glossary_path", None)
             if path is None or not Path(path).is_file():
                 return
+            try:
+                await asyncio.to_thread(self._archive_auto_terms, job_id, Path(path))
+            except Exception:
+                logger.exception("翻译任务 %s 存档自动抽取术语表失败", job_id)
             imported = await asyncio.to_thread(self._import_candidates, job_id, Path(path))
             logger.info("翻译任务 %s 导入候选术语 %s 条", job_id, imported)
         except Exception:
             logger.exception("翻译任务 %s 导入候选术语失败", job_id)
+
+    def _archive_auto_terms(self, job_id: int, path: Path) -> None:
+        """自动抽取的术语在翻译时生效，但不在术语快照里；存档一份，和术语快照一样不随保留期清理。"""
+        relative = f"snapshots/job-{job_id}-auto-terms.csv"
+        target = self._settings.data_dir / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+        self._update(job_id, auto_terms_path=relative)
 
     def _import_candidates(self, job_id: int, path: Path) -> int:
         with self._session_factory() as session:

@@ -14,7 +14,7 @@ TERMS = [
 
 def test_en2zh_match_is_case_insensitive(tmp_path):
     path = tmp_path / "job-1.csv"
-    write_snapshot_csv(path, snapshot_rows(TERMS, TranslationDirection.en2zh))
+    write_snapshot_csv(path, snapshot_rows(TERMS, [], TranslationDirection.en2zh))
     glossary = Glossary.from_csv(path, target_lang_out="zh")
 
     assert glossary.get_active_entries_for_text("INFORMED CONSENT DATE") == [
@@ -28,7 +28,7 @@ def test_en2zh_match_is_case_insensitive(tmp_path):
 
 def test_zh2en_chinese_source_matches(tmp_path):
     path = tmp_path / "job-2.csv"
-    write_snapshot_csv(path, snapshot_rows(TERMS, TranslationDirection.zh2en))
+    write_snapshot_csv(path, snapshot_rows(TERMS, [], TranslationDirection.zh2en))
     glossary = Glossary.from_csv(path, target_lang_out="en")
 
     assert glossary.get_active_entries_for_text("请填写知情同意签署日期：") == [

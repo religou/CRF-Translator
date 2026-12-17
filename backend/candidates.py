@@ -1,4 +1,7 @@
-"""候选术语：导入 BabelDOC 自动抽取结果，审核（通过、修改后通过、驳回），以及 Excel 线下审核。"""
+"""候选术语：导入 BabelDOC 自动抽取结果，审核（通过、修改后通过、驳回），以及 Excel 线下审核。
+
+候选术语属于来源翻译任务所在的项目，审核通过后进入该项目的项目术语库。
+"""
 
 import csv
 from dataclasses import dataclass
@@ -15,8 +18,10 @@ from backend.termbase import (
     TERMBASE_WRITE_LOCK,
     TermConflictError,
     TermDraft,
-    _apply,
-    find_conflicts,
+    all_terms,
+    check_drafts,
+    in_termbase,
+    new_term,
     normalize_key,
     term_to_draft,
 )
@@ -39,14 +44,24 @@ def _read_pairs(csv_path: Path, direction: TranslationDirection) -> list[tuple[s
 
 
 def import_auto_extracted(session: Session, job: TranslationJob, csv_path: Path) -> int:
-    """把自动抽取的术语导入待审核列表，已在术语库、待审核列表或同文件内出现的组合跳过。"""
+    """把自动抽取的术语导入任务所在项目的待审核列表。
+
+    已在全局术语库、本项目的项目术语库、本项目的待审核列表或同文件内出现的组合跳过。
+    """
     pairs = _read_pairs(csv_path, TranslationDirection(job.direction))
+    project_id = job.project_id
     with TERMBASE_WRITE_LOCK:
         seen: set[tuple[str, str]] = {
-            (zh, en) for zh, en in session.execute(select(Term.zh_key, Term.en_key))
+            (zh, en)
+            for zh, en in session.execute(
+                select(Term.zh_key, Term.en_key).where(or_(in_termbase(None), in_termbase(project_id)))
+            )
         }
         seen.update(
-            (zh, en) for zh, en in session.execute(select(CandidateTerm.zh_key, CandidateTerm.en_key))
+            (zh, en)
+            for zh, en in session.execute(
+                select(CandidateTerm.zh_key, CandidateTerm.en_key).where(CandidateTerm.project_id == project_id)
+            )
         )
         now = utcnow()
         inserted = 0
@@ -57,6 +72,7 @@ def import_auto_extracted(session: Session, job: TranslationJob, csv_path: Path)
             seen.add(key)
             session.add(
                 CandidateTerm(
+                    project_id=project_id,
                     zh=zh[:500],
                     en=en[:500],
                     zh_key=key[0][:500],
@@ -70,11 +86,14 @@ def import_auto_extracted(session: Session, job: TranslationJob, csv_path: Path)
         return inserted
 
 
-def _search_conditions(q: str | None) -> list:
-    if not q or not q.strip():
-        return []
-    q = q.strip()
-    return [or_(CandidateTerm.zh.contains(q, autoescape=True), CandidateTerm.en.contains(q, autoescape=True))]
+def _conditions(project_id: int, q: str | None) -> list:
+    conditions = [CandidateTerm.project_id == project_id]
+    if q and q.strip():
+        q = q.strip()
+        conditions.append(
+            or_(CandidateTerm.zh.contains(q, autoescape=True), CandidateTerm.en.contains(q, autoescape=True))
+        )
+    return conditions
 
 
 def _with_filename(conditions: list):
@@ -87,18 +106,27 @@ def _with_filename(conditions: list):
 
 
 def list_candidates(
-    session: Session, q: str | None = None, page: int = 1, page_size: int = 20
+    session: Session, project_id: int, q: str | None = None, page: int = 1, page_size: int = 20
 ) -> tuple[list[tuple[CandidateTerm, str | None]], int]:
     """返回 ([(候选术语, 来源任务文件名)], 总数)，id 升序。"""
-    conditions = _search_conditions(q)
+    conditions = _conditions(project_id, q)
     total = session.scalar(select(func.count()).select_from(CandidateTerm).where(*conditions)) or 0
     stmt = _with_filename(conditions).offset((page - 1) * page_size).limit(page_size)
     return [(c, filename) for c, filename in session.execute(stmt)], total
 
 
-def all_candidates(session: Session, q: str | None = None) -> list[tuple[CandidateTerm, str | None]]:
+def all_candidates(
+    session: Session, project_id: int, q: str | None = None
+) -> list[tuple[CandidateTerm, str | None]]:
     """搜索条件下的全部候选术语（不分页），用于导出。"""
-    return [(c, filename) for c, filename in session.execute(_with_filename(_search_conditions(q)))]
+    return [(c, filename) for c, filename in session.execute(_with_filename(_conditions(project_id, q)))]
+
+
+def _in_project(session: Session, project_id: int, ids: list[int]) -> dict[int, CandidateTerm]:
+    if not ids:
+        return {}
+    stmt = select(CandidateTerm).where(CandidateTerm.id.in_(ids), CandidateTerm.project_id == project_id)
+    return {c.id: c for c in session.scalars(stmt)}
 
 
 class ReviewInvalidError(Exception):
@@ -114,14 +142,14 @@ class ReviewResult:
     updated: int
 
 
-def apply_review(session: Session, rows: list[CandidateReviewRow]) -> ReviewResult:
-    """按线下审核文件整批处理：通过的进入术语库，驳回的删除，留空的保留并同步改过的中英文。
+def apply_review(session: Session, project_id: int, rows: list[CandidateReviewRow]) -> ReviewResult:
+    """按线下审核文件整批处理：通过的进入项目术语库，驳回的删除，留空的保留并同步改过的中英文。
 
-    任何一行引用了不存在的候选术语，或通过的行与术语库、同批通过的行冲突，都整批拒绝，不做任何修改。
+    任何一行引用了本项目不存在的候选术语，或通过的行与项目术语库、同批通过的行冲突，
+    或与某条全局术语完全相同，都整批拒绝，不做任何修改。
     """
     with TERMBASE_WRITE_LOCK:
-        ids = [r.id for r in rows]
-        found = {c.id: c for c in session.scalars(select(CandidateTerm).where(CandidateTerm.id.in_(ids)))} if ids else {}
+        found = _in_project(session, project_id, [r.id for r in rows])
         missing = [
             InvalidRow(row=r.row, reason=f"编号 {r.id} 的候选术语不存在（可能已被审核或驳回）")
             for r in rows
@@ -135,15 +163,13 @@ def apply_review(session: Session, rows: list[CandidateReviewRow]) -> ReviewResu
             TermDraft(zh=r.zh, en=r.en, applicable_direction=r.applicable_direction, ref=r.row, note=r.note)
             for r in approved_rows
         ]
-        conflicts = find_conflicts(drafts, [term_to_draft(t) for t in session.scalars(select(Term))])
+        conflicts = check_drafts(session, drafts, project_id)
         if conflicts:
             raise TermConflictError(conflicts)
 
         approved = rejected = updated = 0
         for draft in drafts:
-            term = Term()
-            _apply(term, draft)
-            session.add(term)
+            session.add(new_term(draft, project_id))
         for r in rows:
             candidate = found[r.id]
             if r.decision in (DECISION_APPROVE, DECISION_REJECT):
@@ -162,13 +188,14 @@ def apply_review(session: Session, rows: list[CandidateReviewRow]) -> ReviewResu
         return ReviewResult(approved=approved, rejected=rejected, updated=updated)
 
 
-def approve(session: Session, items: list[ApproveItem]) -> ApproveResult:
-    """逐条通过：有冲突的候选保留并返回冲突明细；批次内先通过的术语参与后续条目的检查。"""
+def approve(session: Session, project_id: int, items: list[ApproveItem]) -> ApproveResult:
+    """逐条通过，进入项目术语库：有冲突的候选保留并返回冲突明细；批次内先通过的术语参与后续条目的检查。"""
     result = ApproveResult(approved=[], conflicts=[], missing=[])
     with TERMBASE_WRITE_LOCK:
-        existing = [term_to_draft(t) for t in session.scalars(select(Term).order_by(Term.id))]
+        found = _in_project(session, project_id, [item.id for item in items])
+        existing = [term_to_draft(t) for t in all_terms(session, project_id)]
         for item in items:
-            candidate = session.get(CandidateTerm, item.id)
+            candidate = found.get(item.id)
             if candidate is None:
                 result.missing.append(item.id)
                 continue
@@ -178,7 +205,7 @@ def approve(session: Session, items: list[ApproveItem]) -> ApproveResult:
                 applicable_direction=item.applicable_direction,
                 note=item.note,
             )
-            conflicts = find_conflicts([draft], existing)
+            conflicts = check_drafts(session, [draft], project_id, existing)
             if conflicts:
                 result.conflicts.append(
                     CandidateConflictOut(
@@ -187,8 +214,7 @@ def approve(session: Session, items: list[ApproveItem]) -> ApproveResult:
                     )
                 )
                 continue
-            term = Term()
-            _apply(term, draft)
+            term = new_term(draft, project_id)
             session.add(term)
             session.delete(candidate)
             session.flush()
@@ -198,9 +224,11 @@ def approve(session: Session, items: list[ApproveItem]) -> ApproveResult:
     return result
 
 
-def reject(session: Session, ids: list[int]) -> int:
+def reject(session: Session, project_id: int, ids: list[int]) -> int:
     if not ids:
         return 0
-    result = session.execute(delete(CandidateTerm).where(CandidateTerm.id.in_(ids)))
+    result = session.execute(
+        delete(CandidateTerm).where(CandidateTerm.id.in_(ids), CandidateTerm.project_id == project_id)
+    )
     session.commit()
     return result.rowcount

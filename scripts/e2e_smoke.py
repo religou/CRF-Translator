@@ -1,8 +1,10 @@
-"""端到端冒烟验收：预置术语 → 上传 PDF → 轮询翻译任务 → 下载双语对照 PDF → 检查期望译文。
+"""端到端冒烟验收：预置全局术语和项目术语 → 在项目里上传 PDF → 轮询翻译任务 → 下载双语对照 PDF → 检查期望译文。
 
 需要服务已启动并能访问大模型网关。用法（仓库根目录）：
   uv run python scripts/e2e_smoke.py --pdf <文件.pdf> --direction en2zh --table-text on \
+      --project SHR-E2E --project-term "Adverse Event=不良事件（AE）" \
       --out data/e2e/out.pdf --expect 知情同意签署日期 --expect 受试者识别号
+项目不存在时自动新建；--project-term 加到该项目的项目术语库（双向），可多次。
 失败或期望译文未命中时退出码非 0。
 """
 import argparse
@@ -23,24 +25,32 @@ POLL_SECONDS = 10
 TERMINAL = {"succeeded", "failed", "cancelled"}
 
 
-def ensure_terms(client: httpx.Client) -> None:
-    for zh, en, direction in PRESET_TERMS:
-        resp = client.post(
-            "/api/terms", json={"zh": zh, "en": en, "applicable_direction": direction}
-        )
+def add_terms(client: httpx.Client, path: str, label: str, terms) -> None:
+    for zh, en, direction in terms:
+        resp = client.post(path, json={"zh": zh, "en": en, "applicable_direction": direction})
         if resp.status_code == 201:
-            print(f"已添加术语：{en} → {zh}（{direction}）")
+            print(f"已添加{label}：{en} → {zh}（{direction}）")
         elif resp.status_code == 409:
-            print(f"术语已存在，跳过：{en} → {zh}（{resp.json()['detail']['message']}）")
+            print(f"{label}已存在，跳过：{en} → {zh}（{resp.json()['detail']['message']}）")
         else:
             resp.raise_for_status()
 
 
-def upload(client: httpx.Client, args: argparse.Namespace) -> dict:
+def ensure_project(client: httpx.Client, code: str) -> int:
+    for project in client.get("/api/projects", params={"q": code, "page_size": 200}).json()["items"]:
+        if project["code"].lower() == code.lower():
+            return project["id"]
+    resp = client.post("/api/projects", json={"code": code})
+    resp.raise_for_status()
+    print(f"已新建项目：{code}")
+    return resp.json()["id"]
+
+
+def upload(client: httpx.Client, args: argparse.Namespace, project_id: int) -> dict:
     pdf = Path(args.pdf)
     with pdf.open("rb") as fh:
         resp = client.post(
-            "/api/jobs",
+            f"/api/projects/{project_id}/jobs",
             files={"file": (pdf.name, fh, "application/pdf")},
             data={
                 "direction": args.direction,
@@ -80,6 +90,8 @@ def main() -> int:
     parser.add_argument("--direction", default="en2zh", choices=["en2zh", "zh2en"])
     parser.add_argument("--table-text", default="on", choices=["on", "off"])
     parser.add_argument("--auto-extract", default="off", choices=["on", "off"])
+    parser.add_argument("--project", default="SHR-E2E", help="项目方案编号，不存在时新建")
+    parser.add_argument("--project-term", action="append", default=[], help="项目术语 英文=中文，可多次")
     parser.add_argument("--out", help="双语对照 PDF 下载路径")
     parser.add_argument("--expect", action="append", default=[], help="期望出现的译文，可多次")
     parser.add_argument(
@@ -89,8 +101,11 @@ def main() -> int:
 
     started = time.monotonic()
     with httpx.Client(base_url=args.base_url, timeout=httpx.Timeout(60, write=600)) as client:
-        ensure_terms(client)
-        job = upload(client, args)
+        add_terms(client, "/api/terms", "全局术语", PRESET_TERMS)
+        project_id = ensure_project(client, args.project)
+        project_terms = [(zh, en, "both") for en, zh in (t.split("=", 1) for t in args.project_term)]
+        add_terms(client, f"/api/projects/{project_id}/terms", "项目术语", project_terms)
+        job = upload(client, args, project_id)
         print(f"已上传，任务 id={job['id']}，排队位置={job['queue_position']}", flush=True)
         job = wait_for_job(client, job["id"])
         elapsed = time.monotonic() - started

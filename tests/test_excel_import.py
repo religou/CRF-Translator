@@ -34,7 +34,7 @@ def term_count(client):
 def test_template_headers(client):
     resp = client.get("/api/terms/template")
     assert resp.status_code == 200
-    assert "filename*=UTF-8''%E6%9C%AF%E8%AF%AD%E5%BA%93%E5%AF%BC%E5%85%A5%E6%A8%A1%E6%9D%BF.xlsx" in resp.headers[
+    assert "filename*=UTF-8''%E5%85%A8%E5%B1%80%E6%9C%AF%E8%AF%AD%E5%BA%93%E5%AF%BC%E5%85%A5%E6%A8%A1%E6%9D%BF.xlsx" in resp.headers[
         "content-disposition"
     ]
     assert read_rows(resp.content) == [HEADERS]
@@ -134,7 +134,7 @@ def test_export_round_trip(client):
     )
     resp = client.get("/api/terms/export")
     assert resp.status_code == 200
-    assert "filename*=UTF-8''%E6%9C%AF%E8%AF%AD%E5%BA%93.xlsx" in resp.headers["content-disposition"]
+    assert "filename*=UTF-8''%E5%85%A8%E5%B1%80%E6%9C%AF%E8%AF%AD%E5%BA%93.xlsx" in resp.headers["content-disposition"]
     rows = read_rows(resp.content)
     assert rows[0] == EXPORT_HEADERS
     assert [r[:4] for r in rows[1:]] == [

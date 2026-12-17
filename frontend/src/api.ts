@@ -27,6 +27,14 @@ export interface Page<T> {
   total: number
 }
 
+/** 全局术语库中的一条术语（项目术语列表里引用）。 */
+export interface GlobalTermRef {
+  id: number
+  zh: string
+  en: string
+  applicable_direction_label: string
+}
+
 export interface Term {
   id: number
   zh: string
@@ -35,6 +43,24 @@ export interface Term {
   applicable_direction_label: string
   note: string | null
   updated_at: string
+  /** 只对项目术语有值：与之完全相同的全局术语 */
+  same_as_global: GlobalTermRef | null
+  /** 只对项目术语有值：被它覆盖的全局术语 */
+  overrides_global: GlobalTermRef[]
+}
+
+export interface Project {
+  id: number
+  code: string
+  name: string | null
+  job_count: number
+  term_count: number
+  created_at: string
+}
+
+export interface ProjectInput {
+  code: string
+  name: string | null
 }
 
 export interface TermInput {
@@ -51,10 +77,13 @@ export interface Conflict {
   row: number | null
   term_id: number | null
   conflict_with: { row: number | null; term_id: number | null; zh: string; en: string }
+  /** true：全局术语库已有完全相同的术语（conflict_with 为那条全局术语） */
+  same_as_global: boolean
 }
 
 export interface Job {
   id: number
+  project_id: number
   filename: string
   direction: TranslationDirection
   direction_label: string
@@ -130,42 +159,75 @@ export async function getConfig(): Promise<{ max_upload_mb: number; app_version:
   return (await http.get('/api/config')).data
 }
 
-// 术语库
+// 项目
+export async function listProjects(params: ListParams): Promise<Page<Project>> {
+  return (await http.get('/api/projects', { params })).data
+}
+
+export async function getProject(id: number): Promise<Project> {
+  return (await http.get(`/api/projects/${id}`)).data
+}
+
+export async function createProject(body: ProjectInput): Promise<Project> {
+  return (await http.post('/api/projects', body)).data
+}
+
+export async function updateProject(id: number, body: ProjectInput): Promise<Project> {
+  return (await http.put(`/api/projects/${id}`, body)).data
+}
+
+export async function deleteProject(id: number): Promise<void> {
+  await http.delete(`/api/projects/${id}`)
+}
+
+// 全局术语库与项目术语库：projectId 为 null 时是全局术语库
+const termsPath = (projectId: number | null) =>
+  projectId == null ? '/api/terms' : `/api/projects/${projectId}/terms`
+
 export async function listTerms(
+  projectId: number | null,
   params: ListParams & { applicable_direction?: ApplicableDirection },
 ): Promise<Page<Term>> {
-  return (await http.get('/api/terms', { params })).data
+  return (await http.get(termsPath(projectId), { params })).data
 }
 
-export async function createTerm(body: TermInput): Promise<Term> {
-  return (await http.post('/api/terms', body)).data
+export async function createTerm(projectId: number | null, body: TermInput): Promise<Term> {
+  return (await http.post(termsPath(projectId), body)).data
 }
 
-export async function updateTerm(id: number, body: TermInput): Promise<Term> {
-  return (await http.put(`/api/terms/${id}`, body)).data
+export async function updateTerm(projectId: number | null, id: number, body: TermInput): Promise<Term> {
+  return (await http.put(`${termsPath(projectId)}/${id}`, body)).data
 }
 
-export async function deleteTerm(id: number): Promise<void> {
-  await http.delete(`/api/terms/${id}`)
+export async function deleteTerm(projectId: number | null, id: number): Promise<void> {
+  await http.delete(`${termsPath(projectId)}/${id}`)
 }
 
-export async function importTerms(file: File): Promise<{ imported: number }> {
+export async function moveTermToGlobal(projectId: number, id: number): Promise<Term> {
+  return (await http.post(`${termsPath(projectId)}/${id}/move-to-global`)).data
+}
+
+export async function importTerms(projectId: number | null, file: File): Promise<{ imported: number }> {
   const form = new FormData()
   form.append('file', file)
-  return (await http.post('/api/terms/import', form)).data
+  return (await http.post(`${termsPath(projectId)}/import`, form)).data
 }
 
-export const termsExportUrl = () => withBase('/api/terms/export')
-export const termsTemplateUrl = () => withBase('/api/terms/template')
+export const termsExportUrl = (projectId: number | null) => withBase(`${termsPath(projectId)}/export`)
+export const termsTemplateUrl = (projectId: number | null) => withBase(`${termsPath(projectId)}/template`)
 
-// 翻译任务
-export async function listJobs(params: ListParams): Promise<Page<Job>> {
-  return (await http.get('/api/jobs', { params })).data
+// 翻译任务：在项目里上传和列出，其余按任务 id 操作
+export async function listJobs(projectId: number, params: ListParams): Promise<Page<Job>> {
+  return (await http.get(`/api/projects/${projectId}/jobs`, { params })).data
 }
 
-export async function uploadJob(form: FormData, onProgress?: (percent: number) => void): Promise<Job> {
+export async function uploadJob(
+  projectId: number,
+  form: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<Job> {
   return (
-    await http.post('/api/jobs', form, {
+    await http.post(`/api/projects/${projectId}/jobs`, form, {
       onUploadProgress: (e) => {
         if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
       },
@@ -185,35 +247,39 @@ export const jobDualUrl = (id: number) => withBase(`/api/jobs/${id}/dual`)
 export const jobMonoUrl = (id: number) => withBase(`/api/jobs/${id}/mono`)
 export const jobSnapshotUrl = (id: number) => withBase(`/api/jobs/${id}/snapshot`)
 
-// 候选术语
-export async function listCandidates(params: ListParams): Promise<Page<Candidate>> {
-  return (await http.get('/api/candidates', { params })).data
+// 候选术语（按项目）
+const candidatesPath = (projectId: number) => `/api/projects/${projectId}/candidates`
+
+export async function listCandidates(projectId: number, params: ListParams): Promise<Page<Candidate>> {
+  return (await http.get(candidatesPath(projectId), { params })).data
 }
 
-export async function approveCandidates(items: ApproveItem[]): Promise<ApproveResult> {
-  return (await http.post('/api/candidates/approve', { items })).data
+export async function approveCandidates(projectId: number, items: ApproveItem[]): Promise<ApproveResult> {
+  return (await http.post(`${candidatesPath(projectId)}/approve`, { items })).data
 }
 
-export async function rejectCandidates(ids: number[]): Promise<{ rejected: number }> {
-  return (await http.post('/api/candidates/reject', { ids })).data
+export async function rejectCandidates(projectId: number, ids: number[]): Promise<{ rejected: number }> {
+  return (await http.post(`${candidatesPath(projectId)}/reject`, { ids })).data
 }
 
-export const candidatesExportUrl = (q?: string) =>
-  withBase(q ? `/api/candidates/export?q=${encodeURIComponent(q)}` : '/api/candidates/export')
+export const candidatesExportUrl = (projectId: number, q?: string) =>
+  withBase(`${candidatesPath(projectId)}/export${q ? `?q=${encodeURIComponent(q)}` : ''}`)
 
 export async function importCandidateReview(
+  projectId: number,
   file: File,
 ): Promise<{ approved: number; rejected: number; updated: number }> {
   const form = new FormData()
   form.append('file', file)
-  return (await http.post('/api/candidates/import', form)).data
+  return (await http.post(`${candidatesPath(projectId)}/import`, form)).data
 }
 
 /** 把一条冲突写成中文说明。 */
 export function describeConflict(c: Conflict): string {
   const other = c.conflict_with
-  const where = other.term_id != null ? `术语库中已有术语（${other.zh} / ${other.en}）` : `第 ${other.row} 行（${other.zh} / ${other.en}）`
   const prefix = c.row != null ? `第 ${c.row} 行：` : ''
+  if (c.same_as_global) return `${prefix}全局术语库已有完全相同的术语（${other.zh} / ${other.en}），不需要再加到项目术语库`
+  const where = other.term_id != null ? `术语库中已有术语（${other.zh} / ${other.en}）` : `第 ${other.row} 行（${other.zh} / ${other.en}）`
   return `${prefix}${c.direction_label}方向原文“${c.source_text}”与${where}冲突`
 }
 

@@ -58,6 +58,7 @@ BABELDOC_OPTIONS = {
     "babeldoc_expand_before_shrink": "BABELDOC_EXPAND_BEFORE_SHRINK",
     "babeldoc_merge_cell_lines": "BABELDOC_MERGE_CELL_LINES",
     "babeldoc_glossary_ignore_whitespace": "BABELDOC_GLOSSARY_IGNORE_WHITESPACE",
+    "babeldoc_keep_glossaries_with_auto_extract": "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT",
 }
 
 
@@ -106,11 +107,13 @@ def test_installed_babeldoc_reads_expand_env(raw, expected, monkeypatch):
 @pytest.mark.parametrize(
     ("attribute", "env"),
     [("merge_cell_lines", "BABELDOC_MERGE_CELL_LINES"),
-     ("glossary_ignore_whitespace", "BABELDOC_GLOSSARY_IGNORE_WHITESPACE")],
+     ("glossary_ignore_whitespace", "BABELDOC_GLOSSARY_IGNORE_WHITESPACE"),
+     ("keep_glossaries_with_auto_extract", "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT")],
 )
 @pytest.mark.parametrize(("raw", "expected"), [("1", True), ("0", False), (None, False)])
 def test_installed_babeldoc_reads_cell_env(attribute, env, raw, expected, monkeypatch):
-    # 0.7.1+hengrui.4 起才有这两个选项；这里失败说明 vendor/wheels/ 里的 fork 版本太旧。
+    # 表格单元格两个选项从 0.7.1+hengrui.4 起才有，keep_glossaries_with_auto_extract 从 hengrui.5 起才有；
+    # 这里失败说明 vendor/wheels/ 里的 fork 版本太旧。
     import inspect
 
     from babeldoc.format.pdf.translation_config import TranslationConfig, _resolve_bool_option

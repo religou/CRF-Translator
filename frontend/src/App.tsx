@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react'
 import { Layout, Menu } from 'antd'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { getConfig } from './api'
-import JobsView from './views/JobsView'
+import ProjectsView from './views/ProjectsView'
+import ProjectDetailView from './views/ProjectDetailView'
 import TermsView from './views/TermsView'
-import CandidatesView from './views/CandidatesView'
 
 const MENU_ITEMS = [
-  { key: '/jobs', label: '翻译' },
-  { key: '/candidates', label: '候选术语' },
-  { key: '/terms', label: '术语库' },
+  { key: '/projects', label: '项目' },
+  { key: '/terms', label: '全局术语库' },
 ]
 
 export default function App() {
@@ -23,6 +22,9 @@ export default function App() {
       .catch(() => setVersion(''))
   }, [])
 
+  // 项目详情页也高亮“项目”
+  const selected = MENU_ITEMS.find((item) => location.pathname.startsWith(item.key))?.key
+
   return (
     <Layout className="layout">
       <Layout.Header className="header">
@@ -34,18 +36,18 @@ export default function App() {
           mode="horizontal"
           className="top-menu"
           items={MENU_ITEMS}
-          selectedKeys={[location.pathname]}
+          selectedKeys={selected ? [selected] : []}
           onClick={({ key }) => navigate(key)}
           style={{ flex: 1, minWidth: 0 }}
         />
       </Layout.Header>
       <Layout.Content className="page">
         <Routes>
-          <Route path="/" element={<Navigate to="/jobs" replace />} />
-          <Route path="/jobs" element={<JobsView />} />
+          <Route path="/" element={<Navigate to="/projects" replace />} />
+          <Route path="/projects" element={<ProjectsView />} />
+          <Route path="/projects/:projectId" element={<ProjectDetailView />} />
           <Route path="/terms" element={<TermsView />} />
-          <Route path="/candidates" element={<CandidatesView />} />
-          <Route path="*" element={<Navigate to="/jobs" replace />} />
+          <Route path="*" element={<Navigate to="/projects" replace />} />
         </Routes>
       </Layout.Content>
       <Layout.Footer className="footer">{version}</Layout.Footer>

@@ -20,7 +20,7 @@ const REFRESH_INTERVAL_MS = 3000
 const isActive = (job: Job) => job.status === 'queued' || job.status === 'running'
 const canRetry = (job: Job) => !isActive(job) && !job.files_purged
 
-export default function JobsView() {
+export default function JobsView({ projectId }: { projectId: number }) {
   const { message } = App.useApp()
 
   const [maxUploadMb, setMaxUploadMb] = useState(500)
@@ -47,7 +47,7 @@ export default function JobsView() {
       const { q: keyword, page: current, pageSize: size } = paramsRef.current
       if (!silent) setLoading(true)
       try {
-        const data = await listJobs({ q: keyword || undefined, page: current, page_size: size })
+        const data = await listJobs(projectId, { q: keyword || undefined, page: current, page_size: size })
         setJobs(data.items)
         setTotal(data.total)
       } catch (err) {
@@ -57,7 +57,7 @@ export default function JobsView() {
         if (!silent) setLoading(false)
       }
     },
-    [message],
+    [message, projectId],
   )
 
   useEffect(() => {
@@ -105,7 +105,7 @@ export default function JobsView() {
     setUploading(true)
     setUploadPercent(0)
     try {
-      await uploadJob(form, setUploadPercent)
+      await uploadJob(projectId, form, setUploadPercent)
       message.success('已创建翻译任务')
       setFile(null)
       await fetchJobs(false)

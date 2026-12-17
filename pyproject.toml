@@ -15,7 +15,7 @@ dependencies = [
     "openpyxl",
     "pdf2zh-next==2.10.2",
     # 恒瑞 fork，wheel 在 vendor/wheels/，见 docs/adr/0002-使用恒瑞-babeldoc-fork.md
-    "babeldoc==0.7.1+hengrui.4",
+    "babeldoc==0.7.1+hengrui.5",
 ]
 
 [dependency-groups]
@@ -35,8 +35,8 @@ environments = [
 
 [tool.uv.sources]
 babeldoc = [
-    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.4-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
-    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.4-cp310-abi3-manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux'" },
+    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.5-cp310-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { path = "vendor/wheels/babeldoc-0.7.1+hengrui.5-cp310-abi3-manylinux_2_28_x86_64.whl", marker = "sys_platform == 'linux'" },
 ]
 
 [tool.pytest.ini_options]

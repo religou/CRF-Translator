@@ -92,15 +92,15 @@ def test_conflicts_between_drafts_in_same_batch():
 
 
 def test_update_excludes_self(session):
-    term = create_term(session, d("受试者编号", "Subject ID", AD.both))
-    other = create_term(session, d("访视日期", "Visit Date", AD.both))
+    term = create_term(session, None, d("受试者编号", "Subject ID", AD.both))
+    other = create_term(session, None, d("访视日期", "Visit Date", AD.both))
 
-    updated = update_term(session, term.id, d("受试者编号", "subject  id", AD.both, note="改大小写"))
+    updated = update_term(session, None, term.id, d("受试者编号", "subject  id", AD.both, note="改大小写"))
     assert updated.en == "subject  id"
     assert updated.note == "改大小写"
 
     with pytest.raises(TermConflictError) as exc_info:
-        update_term(session, other.id, d("受试者编号", "Visit Date", AD.both))
+        update_term(session, None, other.id, d("受试者编号", "Visit Date", AD.both))
     (conflict,) = exc_info.value.conflicts
     assert conflict.direction is TD.zh2en
     assert conflict.other_ref == term.id

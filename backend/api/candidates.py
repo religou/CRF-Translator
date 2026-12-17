@@ -1,4 +1,4 @@
-"""候选术语接口：待审核列表、通过（含修改后通过）、驳回，以及 Excel 导出与线下审核导入。"""
+"""候选术语接口（按项目）：待审核列表、通过（含修改后通过，进入项目术语库）、驳回，以及 Excel 导出与线下审核导入。"""
 
 from urllib.parse import quote
 
@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from backend import candidates, excel, termbase
-from backend.api.terms import XLSX_MEDIA_TYPE
+from backend.api.terms import XLSX_MEDIA_TYPE, existing_project_id
 from backend.db import get_session
 from backend.schemas import ApproveRequest, ApproveResult, CandidateOut, ConflictOut, Page, RejectRequest
 
-router = APIRouter(prefix="/api/candidates", tags=["候选术语"])
+router = APIRouter(prefix="/api/projects/{project_id}/candidates", tags=["候选术语"])
 
 
 @router.get("", response_model=Page[CandidateOut])
@@ -18,11 +18,12 @@ def list_candidates(
     q: str | None = None,
     page: int = 1,
     page_size: int = 20,
+    project_id: int = Depends(existing_project_id),
     session: Session = Depends(get_session),
 ):
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
-    rows, total = candidates.list_candidates(session, q, page, page_size)
+    rows, total = candidates.list_candidates(session, project_id, q, page, page_size)
     return Page[CandidateOut](
         items=[
             CandidateOut(
@@ -40,18 +41,24 @@ def list_candidates(
 
 
 @router.post("/approve", response_model=ApproveResult)
-def approve(body: ApproveRequest, session: Session = Depends(get_session)):
-    return candidates.approve(session, body.items)
+def approve(
+    body: ApproveRequest, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
+):
+    return candidates.approve(session, project_id, body.items)
 
 
 @router.post("/reject")
-def reject(body: RejectRequest, session: Session = Depends(get_session)):
-    return {"rejected": candidates.reject(session, body.ids)}
+def reject(
+    body: RejectRequest, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
+):
+    return {"rejected": candidates.reject(session, project_id, body.ids)}
 
 
 @router.get("/export")
-def export_candidates(q: str | None = None, session: Session = Depends(get_session)):
-    data = excel.export_candidates(candidates.all_candidates(session, q))
+def export_candidates(
+    q: str | None = None, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
+):
+    data = excel.export_candidates(candidates.all_candidates(session, project_id, q))
     disposition = f"attachment; filename=\"candidates.xlsx\"; filename*=UTF-8''{quote('候选术语.xlsx')}"
     return Response(content=data, media_type=XLSX_MEDIA_TYPE, headers={"Content-Disposition": disposition})
 
@@ -67,7 +74,9 @@ def _invalid_rows_http(invalid_rows: list[excel.InvalidRow]) -> HTTPException:
 
 
 @router.post("/import")
-def import_review(file: UploadFile, session: Session = Depends(get_session)):
+def import_review(
+    file: UploadFile, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
+):
     """导入线下审核结果：整批处理，任何无效行或唯一性冲突都不做任何修改。"""
     try:
         rows, invalid_rows = excel.parse_candidate_review(file.file.read())
@@ -76,7 +85,7 @@ def import_review(file: UploadFile, session: Session = Depends(get_session)):
     if invalid_rows:
         raise _invalid_rows_http(invalid_rows)
     try:
-        result = candidates.apply_review(session, rows)
+        result = candidates.apply_review(session, project_id, rows)
     except candidates.ReviewInvalidError as exc:
         raise _invalid_rows_http(exc.invalid_rows) from exc
     except termbase.TermConflictError as exc:

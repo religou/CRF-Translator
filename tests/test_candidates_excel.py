@@ -10,12 +10,14 @@ from backend.enums import ApplicableDirection
 from backend.excel import CANDIDATE_HEADERS
 from backend.models import CandidateTerm, Term, TranslationJob, utcnow
 from backend.termbase import TermDraft
+from helpers import ensure_project
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def add_candidate(session, zh, en, job_id=None) -> int:
     candidate = CandidateTerm(
+        project_id=ensure_project(session),
         zh=zh,
         en=en,
         zh_key=termbase.normalize_key(zh),
@@ -30,6 +32,7 @@ def add_candidate(session, zh, en, job_id=None) -> int:
 
 def add_job(session, filename="crf.pdf") -> int:
     job = TranslationJob(
+        project_id=ensure_project(session),
         filename=filename,
         direction="en2zh",
         translate_table_text=True,
@@ -60,7 +63,7 @@ def read_rows(content):
 
 
 def upload(client, data):
-    return client.post("/api/candidates/import", files={"file": ("候选术语.xlsx", data, XLSX)})
+    return client.post("/api/projects/1/candidates/import", files={"file": ("候选术语.xlsx", data, XLSX)})
 
 
 def candidates_in_db(session):
@@ -78,7 +81,7 @@ def test_export_all_and_by_search(client, session):
     a = add_candidate(session, "受试者", "Subject", job_id)
     b = add_candidate(session, "访视", "Visit")
 
-    resp = client.get("/api/candidates/export")
+    resp = client.get("/api/projects/1/candidates/export")
     assert resp.status_code == 200
     assert resp.headers["content-type"] == XLSX
     assert "filename*=UTF-8''%E5%80%99%E9%80%89%E6%9C%AF%E8%AF%AD.xlsx" in resp.headers["content-disposition"]
@@ -88,7 +91,7 @@ def test_export_all_and_by_search(client, session):
         [b, "访视", "Visit", "双向", None, None, None],
     ]
 
-    rows = read_rows(client.get("/api/candidates/export", params={"q": "visit"}).content)
+    rows = read_rows(client.get("/api/projects/1/candidates/export", params={"q": "visit"}).content)
     assert rows[1:] == [[b, "访视", "Visit", "双向", None, None, None]]
 
 
@@ -96,7 +99,7 @@ def test_export_then_import_roundtrip(client, session):
     """导出的文件原样导入：没有审核结果，什么都不改变。"""
     add_candidate(session, "受试者", "Subject")
     before = candidates_in_db(session)
-    resp = upload(client, client.get("/api/candidates/export").content)
+    resp = upload(client, client.get("/api/projects/1/candidates/export").content)
     assert resp.status_code == 200
     assert resp.json() == {"approved": 0, "rejected": 0, "updated": 0}
     assert candidates_in_db(session) == before
@@ -165,8 +168,8 @@ def test_missing_candidate_rejects_whole_batch(client, session):
 
 
 def test_conflicts_reject_whole_batch(client, session):
-    termbase.create_term(session, TermDraft(zh="不良事件", en="Adverse Event", applicable_direction=ApplicableDirection.both))
-    a = add_candidate(session, "不良事件", "adverse  event")  # 与术语库冲突（大小写、空白差异）
+    termbase.create_term(session, ensure_project(session), TermDraft(zh="不良事件", en="Adverse Event", applicable_direction=ApplicableDirection.both))
+    a = add_candidate(session, "不良事件", "adverse  event")  # 与项目术语库冲突（大小写、空白差异）
     b = add_candidate(session, "访视", "Visit")
     c = add_candidate(session, "访视", "Visits")  # 与同批的 b 在中译英方向冲突
     d = add_candidate(session, "草稿", "Draft")

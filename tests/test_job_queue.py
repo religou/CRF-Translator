@@ -13,6 +13,7 @@ from backend.enums import ApplicableDirection
 from backend.jobs import JobRunner, cancel_job, list_jobs, recover_interrupted
 from backend.models import TranslationJob, utcnow
 from backend.termbase import TermDraft
+from helpers import ensure_project
 
 
 @pytest.fixture
@@ -82,6 +83,7 @@ class FakeEngine:
 def add_job(session_factory, direction="en2zh", filename="crf.pdf") -> int:
     with session_factory() as session:
         job = TranslationJob(
+            project_id=ensure_project(session),
             filename=filename,
             direction=direction,
             translate_table_text=True,
@@ -129,7 +131,7 @@ async def test_fifo_single_running(session_factory, start_runner):
     first = get_job(session_factory, ids[0])
     assert first.status == "running" and first.stage == "Translate Paragraphs"
     with session_factory() as session:
-        items, total = list_jobs(session)
+        items, total = list_jobs(session, ensure_project(session))
     assert total == 3
     assert {job.id: pos for job, pos in items} == {ids[0]: None, ids[1]: 1, ids[2]: 2}
     assert running_count(session_factory) == 1
@@ -252,10 +254,10 @@ async def test_scanned_pdf_reason(session_factory, start_runner):
 async def test_snapshot_taken_at_start(session_factory, start_runner, settings):
     with session_factory() as session:
         subject = termbase.create_term(
-            session, TermDraft("受试者识别号", "Subject ID", ApplicableDirection.both)
+            session, None, TermDraft("受试者识别号", "Subject ID", ApplicableDirection.both)
         )
-        termbase.create_term(session, TermDraft("不良事件", "Adverse Event", ApplicableDirection.en2zh))
-        termbase.create_term(session, TermDraft("访视日期", "Visit Date", ApplicableDirection.zh2en))
+        termbase.create_term(session, None, TermDraft("不良事件", "Adverse Event", ApplicableDirection.en2zh))
+        termbase.create_term(session, None, TermDraft("访视日期", "Visit Date", ApplicableDirection.zh2en))
     en_job = add_job(session_factory, "en2zh")
     engine = FakeEngine()
     await start_runner(engine)
@@ -263,9 +265,9 @@ async def test_snapshot_taken_at_start(session_factory, start_runner, settings):
 
     path = settings.data_dir / "snapshots" / f"job-{en_job}.csv"
     expected = [
-        ["source", "target", "tgt_lng"],
-        ["Subject ID", "受试者识别号", "zh"],
-        ["Adverse Event", "不良事件", "zh"],
+        ["source", "target", "tgt_lng", "termbase"],
+        ["Subject ID", "受试者识别号", "zh", "global"],
+        ["Adverse Event", "不良事件", "zh", "global"],
     ]
     with path.open(encoding="utf-8-sig", newline="") as f:
         assert list(csv.reader(f)) == expected
@@ -274,7 +276,7 @@ async def test_snapshot_taken_at_start(session_factory, start_runner, settings):
 
     with session_factory() as session:
         termbase.update_term(
-            session, subject.id, TermDraft("受试者编号", "Subject Number", ApplicableDirection.both)
+            session, None, subject.id, TermDraft("受试者编号", "Subject Number", ApplicableDirection.both)
         )
     with path.open(encoding="utf-8-sig", newline="") as f:
         assert list(csv.reader(f)) == expected
@@ -289,7 +291,7 @@ async def test_empty_snapshot_passes_no_glossary(session_factory, start_runner, 
     await wait_until(lambda: engine.started == [job_id])
 
     path = settings.data_dir / "snapshots" / f"job-{job_id}.csv"
-    assert path.read_text(encoding="utf-8-sig").splitlines() == ["source,target,tgt_lng"]
+    assert path.read_text(encoding="utf-8-sig").splitlines() == ["source,target,tgt_lng,termbase"]
     assert engine.requests[job_id].glossary_csv is None
     engine.gate(job_id).set()
     await wait_until(status_is(session_factory, job_id, "succeeded"))

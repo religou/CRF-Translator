@@ -12,6 +12,7 @@ from backend.enums import ApplicableDirection
 from backend.jobs import JobRunner
 from backend.models import CandidateTerm, Term, TranslationJob, utcnow
 from backend.termbase import TermDraft
+from helpers import ensure_project
 
 
 def write_csv(path, rows):
@@ -24,6 +25,7 @@ def write_csv(path, rows):
 
 def make_job(session, direction="en2zh", auto_extract_terms=True, filename="crf.pdf") -> TranslationJob:
     job = TranslationJob(
+        project_id=ensure_project(session),
         filename=filename,
         direction=direction,
         translate_table_text=True,
@@ -37,12 +39,14 @@ def make_job(session, direction="en2zh", auto_extract_terms=True, filename="crf.
     return job
 
 
-def add_term(session, zh, en, direction=ApplicableDirection.both) -> Term:
-    return termbase.create_term(session, TermDraft(zh=zh, en=en, applicable_direction=direction))
+def add_term(session, zh, en, direction=ApplicableDirection.both, project_id=None) -> Term:
+    """project_id 为 None 时加到全局术语库。"""
+    return termbase.create_term(session, project_id, TermDraft(zh=zh, en=en, applicable_direction=direction))
 
 
 def add_candidate(session, zh, en, job=None) -> int:
     candidate = CandidateTerm(
+        project_id=ensure_project(session),
         zh=zh,
         en=en,
         zh_key=termbase.normalize_key(zh),
@@ -93,17 +97,17 @@ def test_list_candidates_with_source_filename(client, session):
     job = make_job(session, filename="样例.pdf")
     first = add_candidate(session, "访视", "Visit", job)
     add_candidate(session, "受试者", "Subject")
-    body = client.get("/api/candidates").json()
+    body = client.get("/api/projects/1/candidates").json()
     assert body["total"] == 2
     assert [i["id"] for i in body["items"]][0] == first
     assert body["items"][0]["source_filename"] == "样例.pdf"
     assert body["items"][1]["source_filename"] is None
-    assert client.get("/api/candidates", params={"q": "subj"}).json()["total"] == 1
+    assert client.get("/api/projects/1/candidates", params={"q": "subj"}).json()["total"] == 1
 
 
 def test_approve_single_defaults_to_both(client, session):
     cid = add_candidate(session, "访视", "Visit")
-    resp = client.post("/api/candidates/approve", json={"items": [{"id": cid}]})
+    resp = client.post("/api/projects/1/candidates/approve", json={"items": [{"id": cid}]})
     assert resp.status_code == 200
     assert resp.json() == {"approved": [cid], "conflicts": [], "missing": []}
     term = session.scalars(select(Term)).one()
@@ -115,7 +119,7 @@ def test_approve_single_defaults_to_both(client, session):
 def test_approve_with_edited_zh(client, session):
     cid = add_candidate(session, "访问", "Visit")
     resp = client.post(
-        "/api/candidates/approve",
+        "/api/projects/1/candidates/approve",
         json={"items": [{"id": cid, "zh": " 访视 ", "applicable_direction": "en2zh", "note": "CRF"}]},
     )
     assert resp.json()["approved"] == [cid]
@@ -124,9 +128,9 @@ def test_approve_with_edited_zh(client, session):
 
 
 def test_approve_conflict_keeps_candidate(client, session):
-    existing = add_term(session, "不良事件", "Adverse Event")
+    existing = add_term(session, "不良事件", "Adverse Event", project_id=ensure_project(session))
     cid = add_candidate(session, "不良反应", "adverse event")
-    body = client.post("/api/candidates/approve", json={"items": [{"id": cid}]}).json()
+    body = client.post("/api/projects/1/candidates/approve", json={"items": [{"id": cid}]}).json()
     assert body["approved"] == []
     assert len(body["conflicts"]) == 1
     entry = body["conflicts"][0]
@@ -139,12 +143,12 @@ def test_approve_conflict_keeps_candidate(client, session):
 
 
 def test_batch_one_conflict_others_approved(client, session):
-    add_term(session, "不良事件", "Adverse Event")
+    add_term(session, "不良事件", "Adverse Event", project_id=ensure_project(session))
     ok1 = add_candidate(session, "访视", "Visit")
     bad = add_candidate(session, "不良反应", "Adverse Event")
     ok2 = add_candidate(session, "受试者", "Subject")
     body = client.post(
-        "/api/candidates/approve", json={"items": [{"id": ok1}, {"id": bad}, {"id": ok2}, {"id": 9999}]}
+        "/api/projects/1/candidates/approve", json={"items": [{"id": ok1}, {"id": bad}, {"id": ok2}, {"id": 9999}]}
     ).json()
     assert body["approved"] == [ok1, ok2]
     assert [c["id"] for c in body["conflicts"]] == [bad]
@@ -154,7 +158,7 @@ def test_batch_one_conflict_others_approved(client, session):
 def test_batch_second_with_same_en_conflicts(client, session):
     first = add_candidate(session, "访视", "Visit")
     second = add_candidate(session, "随访", "visit")
-    body = client.post("/api/candidates/approve", json={"items": [{"id": first}, {"id": second}]}).json()
+    body = client.post("/api/projects/1/candidates/approve", json={"items": [{"id": first}, {"id": second}]}).json()
     assert body["approved"] == [first]
     assert [c["id"] for c in body["conflicts"]] == [second]
     assert body["conflicts"][0]["conflicts"][0]["conflict_with"]["en"] == "Visit"
@@ -163,7 +167,7 @@ def test_batch_second_with_same_en_conflicts(client, session):
 def test_reject_deletes_candidates(client, session):
     a = add_candidate(session, "访视", "Visit")
     b = add_candidate(session, "受试者", "Subject")
-    assert client.post("/api/candidates/reject", json={"ids": [a, 9999]}).json() == {"rejected": 1}
+    assert client.post("/api/projects/1/candidates/reject", json={"ids": [a, 9999]}).json() == {"rejected": 1}
     session.expire_all()
     assert session.get(CandidateTerm, a) is None
     assert session.get(CandidateTerm, b) is not None
@@ -180,6 +184,7 @@ def session_factory(settings):
 def queue_job(session_factory, auto_extract_terms) -> int:
     with session_factory() as session:
         job = TranslationJob(
+            project_id=ensure_project(session),
             filename="crf.pdf",
             direction="en2zh",
             translate_table_text=True,
@@ -234,6 +239,11 @@ async def run_one(session_factory, settings, tmp_path, auto_extract_terms):
 async def test_runner_imports_candidates_when_enabled(session_factory, settings, tmp_path):
     job_id, candidates = await run_one(session_factory, settings, tmp_path, True)
     assert [(c.zh, c.en, c.source_job_id) for c in candidates] == [("访视", "Visit", job_id)]
+    # 自动抽取的术语表随任务存档在快照目录，不随保留期清理
+    with session_factory() as session:
+        relative = session.get(TranslationJob, job_id).auto_terms_path
+    assert relative == f"snapshots/job-{job_id}-auto-terms.csv"
+    assert "Visit,访视" in (settings.data_dir / relative).read_text(encoding="utf-8-sig")
 
 
 async def test_runner_skips_import_when_disabled(session_factory, settings, tmp_path):

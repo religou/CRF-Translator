@@ -37,7 +37,7 @@ def test_base_path_without_slash_redirects(prefixed_client):
 
 def test_upload_limit_applies_under_base_path(prefixed_client):
     too_big = str(600 * 1024 * 1024)
-    r = prefixed_client.post("/translator/api/jobs", headers={"content-length": too_big}, content=b"")
+    r = prefixed_client.post("/translator/api/projects/1/jobs", headers={"content-length": too_big}, content=b"")
     assert r.status_code == 413
 
 

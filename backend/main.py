@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api import candidates as candidates_api
 from backend.api import jobs as jobs_api
+from backend.api import projects as projects_api
 from backend.api import terms
 from backend.cleanup import cleanup_loop
 from backend.config import AppSettings, get_settings
@@ -22,6 +24,8 @@ from backend.translation import pdf2zh_translate
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 # multipart 边界与表单字段的余量：请求体比文件本身略大。
 MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+# 上传 PDF 的接口：POST /api/projects/{project_id}/jobs
+UPLOAD_PATH = re.compile(r"/api/projects/\d+/jobs")
 
 
 def route_path(scope) -> str:
@@ -42,7 +46,7 @@ class UploadSizeLimitMiddleware:
         self.settings = settings
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["method"] == "POST" and route_path(scope) == "/api/jobs":
+        if scope["type"] == "http" and scope["method"] == "POST" and UPLOAD_PATH.fullmatch(route_path(scope)):
             length = dict(scope["headers"]).get(b"content-length", b"")
             limit_mb = self.settings.max_upload_mb
             if length.isdigit() and int(length) > limit_mb * 1024 * 1024 + MULTIPART_OVERHEAD_BYTES:
@@ -121,8 +125,11 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
         # 后添加的中间件在最外层，先处理前缀，内层看到的已经是设好 root_path 的请求。
         app.add_middleware(BasePathMiddleware, base_path=settings.base_path)
 
+    app.include_router(projects_api.router)
     app.include_router(terms.router)
+    app.include_router(terms.project_router)
     app.include_router(jobs_api.router)
+    app.include_router(jobs_api.project_router)
     app.include_router(candidates_api.router)
 
     @app.get("/api/config")
