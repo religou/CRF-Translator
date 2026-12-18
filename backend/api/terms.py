@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend import excel, projects, termbase
 from backend.db import get_session
-from backend.enums import ApplicableDirection, TermOrigin
+from backend.enums import ApplicableDirection, TermCategory, TermOrigin
 from backend.models import TranslationJob
 from backend.schemas import ConflictOut, DeleteTermsRequest, Page, TermIn, TermOut
 
@@ -53,8 +53,9 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
     router = APIRouter(prefix=prefix, tags=[tag])
 
     def outs(session: Session, project_id: int | None, terms: list) -> list[TermOut]:
+        inconsistent = termbase.inconsistent_ids(session, project_id, terms)
         if project_id is None:
-            return [TermOut.from_term(t) for t in terms]
+            return [TermOut.from_term(t, inconsistent=t.id in inconsistent) for t in terms]
         relations = termbase.global_relations(session, terms)
         job_ids = {t.source_job_id for t in terms if t.source_job_id is not None}
         rows = (
@@ -62,7 +63,10 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
             if job_ids else []
         )
         filenames = {job_id: filename for job_id, filename in rows}
-        return [TermOut.from_term(t, relations.get(t.id), filenames.get(t.source_job_id)) for t in terms]
+        return [
+            TermOut.from_term(t, relations.get(t.id), filenames.get(t.source_job_id), t.id in inconsistent)
+            for t in terms
+        ]
 
     def out(session: Session, project_id: int | None, term) -> TermOut:
         return outs(session, project_id, [term])[0]
@@ -72,6 +76,7 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         q: str | None = None,
         applicable_direction: ApplicableDirection | None = None,
         origin: TermOrigin | None = None,
+        category: TermCategory | None = None,
         page: int = 1,
         page_size: int = 20,
         project_id: int | None = Depends(scope),
@@ -80,7 +85,7 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         page = max(page, 1)
         page_size = min(max(page_size, 1), 200)
         terms, total = termbase.list_terms(
-            session, project_id, q, applicable_direction, page, page_size, origin=origin
+            session, project_id, q, applicable_direction, page, page_size, origin=origin, category=category
         )
         return Page[TermOut](items=outs(session, project_id, terms), total=total)
 
@@ -171,12 +176,12 @@ project_router = build_router(
 )
 
 
-@project_router.post("/{term_id}/move-to-global", response_model=TermOut)
+@project_router.post("/{term_id}/move-to-global", response_model=list[TermOut])
 def move_to_global(
     term_id: int, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
 ):
     try:
-        term = termbase.move_to_global(session, project_id, term_id)
+        moved = termbase.move_to_global(session, project_id, term_id)
     except termbase.TermNotFoundError as exc:
         raise HTTPException(status_code=404, detail="术语不存在") from exc
     except termbase.TermConflictError as exc:
@@ -184,4 +189,4 @@ def move_to_global(
             "全局术语库已有相同原文的术语，未移动",
             [ConflictOut.from_conflict(c, term_id=term_id) for c in exc.conflicts],
         ) from exc
-    return TermOut.from_term(term)
+    return [TermOut.from_term(t) for t in moved]

@@ -16,6 +16,15 @@ export type ApplicableDirection = 'both' | 'en2zh' | 'zh2en'
 export type TranslationDirection = 'en2zh' | 'zh2en'
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export type TermOrigin = 'global' | 'auto' | 'manual'
+export type TermCategory = 'form' | 'variable' | 'option' | 'cover' | 'other'
+
+export const TERM_CATEGORY_OPTIONS: { value: TermCategory; label: string }[] = [
+  { value: 'form', label: '表单名称' },
+  { value: 'variable', label: '变量名称' },
+  { value: 'option', label: '选项' },
+  { value: 'cover', label: '封面标题' },
+  { value: 'other', label: '其他' },
+]
 
 export const TERM_ORIGIN_OPTIONS: { value: TermOrigin; label: string }[] = [
   { value: 'global', label: '全局' },
@@ -49,6 +58,10 @@ export interface Term {
   applicable_direction: ApplicableDirection
   applicable_direction_label: string
   note: string | null
+  category: TermCategory
+  category_label: string
+  /** 同一术语库里原文相同的其他记录（不同分类）译法和它不一样 */
+  inconsistent: boolean
   updated_at: string
   /** 以下只对项目术语有意义：来源和写入它的翻译任务 */
   origin: TermOrigin
@@ -80,6 +93,7 @@ export interface TermInput {
   en: string
   applicable_direction: ApplicableDirection
   note: string | null
+  category: TermCategory
 }
 
 export interface Conflict {
@@ -173,7 +187,7 @@ const termsPath = (projectId: number | null) =>
 
 export async function listTerms(
   projectId: number | null,
-  params: ListParams & { applicable_direction?: ApplicableDirection; origin?: TermOrigin },
+  params: ListParams & { applicable_direction?: ApplicableDirection; origin?: TermOrigin; category?: TermCategory },
 ): Promise<Page<Term>> {
   return (await http.get(termsPath(projectId), { params })).data
 }
@@ -194,7 +208,8 @@ export async function deleteTerms(projectId: number | null, ids: number[]): Prom
   return (await http.post(`${termsPath(projectId)}/delete`, { ids })).data
 }
 
-export async function moveTermToGlobal(projectId: number, id: number): Promise<Term> {
+/** 原文相同的几条记录（不同分类）一起移动，返回移动的全部记录。 */
+export async function moveTermToGlobal(projectId: number, id: number): Promise<Term[]> {
   return (await http.post(`${termsPath(projectId)}/${id}/move-to-global`)).data
 }
 

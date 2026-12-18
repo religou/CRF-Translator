@@ -9,15 +9,16 @@ from zipfile import BadZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from backend.enums import ApplicableDirection, TermOrigin
+from backend.enums import ApplicableDirection, TermCategory, TermOrigin
 from backend.models import Term
 from backend.termbase import TermDraft
 
-HEADERS = ["中文", "英文", "适用方向", "备注"]
+CATEGORY_HEADER = "分类"
+HEADERS = ["中文", "英文", "适用方向", "备注", CATEGORY_HEADER]
 EXPORT_HEADERS = [*HEADERS, "最后修改时间"]
-# 项目术语库导出多一列来源；导入只读前 4 列，来源一律记为人工
+# 项目术语库导出多一列来源；导入时来源一律记为人工
 PROJECT_EXPORT_HEADERS = [*EXPORT_HEADERS, "来源"]
-_COLUMN_WIDTHS = [30, 40, 12, 40, 20, 10]
+_COLUMN_WIDTHS = [30, 40, 12, 40, 12, 20, 10]
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ def export_terms(terms: Iterable[Term], with_origin: bool = False) -> bytes:
             term.en,
             ApplicableDirection(term.applicable_direction).label,
             term.note,
+            TermCategory(term.category or TermCategory.other.value).label,
             local.strftime("%Y-%m-%d %H:%M:%S"),
         ]
         if with_origin:
@@ -74,7 +76,10 @@ def _cell_text(value: object) -> str:
 
 
 def parse_import(data: bytes) -> tuple[list[TermDraft], list[InvalidRow]]:
-    """读取首个工作表：第 1 行为表头，前 4 列依次为 中文/英文/适用方向/备注，其余列忽略。"""
+    """读取首个工作表：第 1 行为表头，前 4 列依次为 中文/英文/适用方向/备注。
+
+    分类按表头“分类”找列（旧模板没有这一列时都按“其他”）；留空按“其他”，填了不认识的分类时这一行无效。其余列忽略。
+    """
     try:
         wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
     except (BadZipFile, InvalidFileException, KeyError, OSError, ValueError) as exc:
@@ -84,12 +89,17 @@ def parse_import(data: bytes) -> tuple[list[TermDraft], list[InvalidRow]]:
     invalid: list[InvalidRow] = []
     try:
         ws = wb.active
+        header = [_cell_text(v) for v in next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())]
+        category_col = header.index(CATEGORY_HEADER) if CATEGORY_HEADER in header else None
+        width = max(4, (category_col or 0) + 1)
         for row_no, values in enumerate(
-            ws.iter_rows(min_row=2, max_col=4, values_only=True), start=2
+            ws.iter_rows(min_row=2, max_col=width, values_only=True), start=2
         ):
-            cells = [_cell_text(v) for v in (list(values) + [None] * 4)[:4]]
+            values = (list(values) + [None] * width)[:width]
+            cells = [_cell_text(v) for v in values[:4]]
             zh, en, direction_text, note = cells
-            if not any(cells):
+            category_text = _cell_text(values[category_col]) if category_col is not None else ""
+            if not any(cells) and not category_text:
                 continue
             reasons = []
             if not zh:
@@ -108,12 +118,19 @@ def parse_import(data: bytes) -> tuple[list[TermDraft], list[InvalidRow]]:
                     reasons.append(f"适用方向无效：{direction_text}")
             if len(note) > 1000:
                 reasons.append("备注超过 1000 字")
+            category = TermCategory.other
+            if category_text:
+                try:
+                    category = TermCategory.from_label(category_text)
+                except ValueError:
+                    reasons.append(f"分类无效：{category_text}")
             if reasons:
                 invalid.append(InvalidRow(row=row_no, reason="；".join(reasons)))
                 continue
             drafts.append(
                 TermDraft(
-                    zh=zh, en=en, applicable_direction=direction, ref=row_no, note=note or None
+                    zh=zh, en=en, applicable_direction=direction, ref=row_no, note=note or None,
+                    category=category,
                 )
             )
     finally:

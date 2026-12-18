@@ -45,7 +45,7 @@ def test_import_success_and_blank_direction_defaults_to_both(client):
         [
             ["受试者编号", "Subject ID", None, "首页"],
             [None, None, None, None],
-            ["不良事件", "Adverse Event", "仅英译中", None, "多余列忽略"],
+            ["不良事件", "Adverse Event", "仅英译中", None, "选项", "多余列忽略"],
         ]
     )
     resp = upload(client, data)
@@ -53,6 +53,9 @@ def test_import_success_and_blank_direction_defaults_to_both(client):
     assert resp.json() == {"imported": 2}
     items = {i["zh"]: i for i in client.get("/api/terms").json()["items"]}
     assert items["受试者编号"]["applicable_direction"] == "both"
+    # 分类留空按“其他”
+    assert items["受试者编号"]["category"] == "other"
+    assert items["不良事件"]["category_label"] == "选项"
     assert items["受试者编号"]["note"] == "首页"
     assert items["不良事件"]["applicable_direction"] == "en2zh"
 
@@ -141,4 +144,30 @@ def test_export_round_trip(client):
         ["受试者编号", "Subject ID", "双向", "首页"],
         ["不良事件", "Adverse Event", "仅中译英", None],
     ]
-    assert all(isinstance(r[4], str) and len(r[4]) == 19 for r in rows[1:])
+    assert [r[4] for r in rows[1:]] == ["其他", "其他"]
+    assert all(isinstance(r[5], str) and len(r[5]) == 19 for r in rows[1:])
+
+
+def test_import_category(client):
+    data = make_xlsx([
+        ["其他", "Other", "双向", None, "选项"],
+        ["其他（请注明）", "Other", "双向", None, "变量名称"],  # 原文相同、分类不同：允许，译法也可以不同
+        ["剂量", "Dose", "双向", None, "不存在的分类"],
+    ])
+    resp = upload(client, data)
+    assert resp.status_code == 422
+    assert resp.json()["detail"]["invalid_rows"] == [{"row": 4, "reason": "分类无效：不存在的分类"}]
+    assert upload(client, make_xlsx([
+        ["其他", "Other", "双向", None, "选项"],
+        ["其他（请注明）", "Other", "双向", None, "变量名称"],
+    ])).json() == {"imported": 2}
+    # 同一分类下原文仍然唯一
+    resp = upload(client, make_xlsx([["其它", "other", "双向", None, "选项"]]))
+    assert resp.status_code == 409
+
+
+def test_old_template_without_category_column(client):
+    data = make_xlsx([["受试者编号", "Subject ID", "双向", None, "2026-01-01 00:00:00"]],
+                     headers=["中文", "英文", "适用方向", "备注", "最后修改时间"])
+    assert upload(client, data).json() == {"imported": 1}
+    assert client.get("/api/terms").json()["items"][0]["category"] == "other"

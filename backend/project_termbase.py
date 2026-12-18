@@ -5,21 +5,23 @@
    保留全局术语的适用方向。复制后和全局术语库不再关联。
 2. 自动抽取术语：BabelDOC 输出的自动抽取术语表，适用方向定为任务的翻译方向。
 先写第 1 类再写第 2 类，所以原文相同时以翻译实际用到的全局译法为准。
-一条术语只要有一个方向和已有术语冲突就整条跳过，不拆开写入。
+每条术语按它在原文里出现的位置分类，出现在几种位置就写几条记录（term_category.py，ADR 0005）；
+原文里找不到时写一条“其他”。项目术语库里已有这个原文（任何分类）时，新分类的记录沿用已有的译法，
+因为这份文档翻译时用的就是它。同一分类下只要有一个方向和已有术语冲突就整条跳过，不拆开写入。
 """
 
 import csv
 import logging
-import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.enums import ApplicableDirection, TermOrigin, TranslationDirection
+from backend.enums import ApplicableDirection, TermCategory, TermOrigin, TranslationDirection
 from backend.models import Term, TranslationJob
 from backend.snapshot import GLOBAL
+from backend.term_category import Line, categories_for, classify_lines
 from backend.termbase import (
     TERMBASE_WRITE_LOCK,
     TermDraft,
@@ -28,26 +30,11 @@ from backend.termbase import (
     in_termbase,
     new_term,
     normalize_key,
+    source_keys,
     term_to_draft,
 )
 
 logger = logging.getLogger(__name__)
-
-_WHITESPACE = re.compile(r"\s+")
-
-
-def compact(text: str) -> str:
-    """匹配用的形式：去掉全部空白、小写。和翻译时的术语匹配口径一致（不区分大小写、忽略空白）。"""
-    return _WHITESPACE.sub("", text).lower()
-
-
-def document_text(pdf_path: Path) -> str:
-    """原文 PDF 的全部文字，已转成 compact 形式。"""
-    import pymupdf
-
-    with pymupdf.open(pdf_path) as doc:
-        return compact("".join(page.get_text() for page in doc))
-
 
 def read_glossary_csv(csv_path: Path) -> list[dict[str, str]]:
     with csv_path.open(encoding="utf-8-sig", newline="") as f:
@@ -63,7 +50,7 @@ def _pair(direction: TranslationDirection, source: str, target: str) -> tuple[st
 
 
 def used_global_drafts(
-    session: Session, snapshot_csv: Path, direction: TranslationDirection, text: str
+    session: Session, snapshot_csv: Path, direction: TranslationDirection, lines: list[Line]
 ) -> list[TermDraft]:
     """术语快照里来自全局术语库、原文在文档里出现过的术语。
 
@@ -76,7 +63,7 @@ def used_global_drafts(
         # 旧快照没有 termbase 列，其中的术语都来自全局术语库
         if not source or not target or row.get("termbase", GLOBAL) != GLOBAL:
             continue
-        if compact(source) not in text:
+        if not categories_for(source, lines):
             continue
         zh, en = _pair(direction, source, target)
         term = session.scalar(
@@ -114,6 +101,10 @@ class FillResult:
     auto: int
 
 
+def _source(draft: TermDraft, direction: TranslationDirection) -> str:
+    return draft.en if direction is TranslationDirection.en2zh else draft.zh
+
+
 def fill_project_termbase(
     session: Session,
     job: TranslationJob,
@@ -122,24 +113,40 @@ def fill_project_termbase(
     auto_terms_csv: Path | None,
 ) -> FillResult:
     direction = TranslationDirection(job.direction)
-    text = document_text(source_pdf) if snapshot_csv is not None and snapshot_csv.is_file() else ""
+    lines = classify_lines(source_pdf) if source_pdf.is_file() else []
     with TERMBASE_WRITE_LOCK:
-        global_drafts = used_global_drafts(session, snapshot_csv, direction, text) if text else []
+        global_drafts = (
+            used_global_drafts(session, snapshot_csv, direction, lines)
+            if snapshot_csv is not None and snapshot_csv.is_file() else []
+        )
         auto_drafts = (
             auto_extracted_drafts(auto_terms_csv, direction)
             if auto_terms_csv is not None and auto_terms_csv.is_file()
             else []
         )
         existing = [term_to_draft(t) for t in all_terms(session, job.project_id)]
+        # 项目术语库里各原文（任务的翻译方向）的译法：分类最靠前的那条，和翻译时生效的一致
+        by_source: dict[str, TermDraft] = {}
+        for draft in sorted(existing, key=lambda d: (d.category.rank, d.ref or 0)):
+            if (direction, normalize_key(_source(draft, direction))) in source_keys(draft):
+                by_source.setdefault(normalize_key(_source(draft, direction)), draft)
         counts = {TermOrigin.global_: 0, TermOrigin.auto: 0}
         for origin, drafts in ((TermOrigin.global_, global_drafts), (TermOrigin.auto, auto_drafts)):
             for draft in drafts:
-                if find_conflicts([draft], existing):
-                    continue
-                term = new_term(draft, job.project_id, origin, job.id)
-                session.add(term)
-                session.flush()
-                existing.append(term_to_draft(term))
-                counts[origin] += 1
+                key = normalize_key(_source(draft, direction))
+                known = by_source.get(key)
+                if known is not None:
+                    draft = replace(draft, zh=known.zh, en=known.en, applicable_direction=known.applicable_direction)
+                for category in categories_for(_source(draft, direction), lines) or [TermCategory.other]:
+                    candidate = replace(draft, category=category, ref=None)
+                    if find_conflicts([candidate], existing):
+                        continue
+                    term = new_term(candidate, job.project_id, origin, job.id)
+                    session.add(term)
+                    session.flush()
+                    added = term_to_draft(term)
+                    existing.append(added)
+                    by_source.setdefault(key, added)
+                    counts[origin] += 1
         session.commit()
     return FillResult(from_global=counts[TermOrigin.global_], auto=counts[TermOrigin.auto])

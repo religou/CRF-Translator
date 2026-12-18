@@ -5,6 +5,7 @@ import type { TableColumnsType } from 'antd'
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
   APPLICABLE_DIRECTION_OPTIONS,
+  TERM_CATEGORY_OPTIONS,
   TERM_ORIGIN_OPTIONS,
   createTerm,
   deleteTerm,
@@ -19,16 +20,17 @@ import {
   termsTemplateUrl,
   updateTerm,
 } from '../api'
-import type { ApplicableDirection, Conflict, Term, TermInput, TermOrigin } from '../api'
+import type { ApplicableDirection, Conflict, Term, TermCategory, TermInput, TermOrigin } from '../api'
 
 interface TermForm {
   zh: string
   en: string
   applicable_direction: ApplicableDirection
   note?: string
+  category: TermCategory
 }
 
-const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '' }
+const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '', category: 'other' }
 
 /** projectId 缺省时是全局术语库；传入时是该项目的项目术语库（嵌在项目详情里，不带外框）。 */
 export default function TermsView({ projectId }: { projectId?: number }) {
@@ -44,6 +46,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
   const [query, setQuery] = useState('')
   const [directionFilter, setDirectionFilter] = useState<ApplicableDirection | undefined>()
   const [originFilter, setOriginFilter] = useState<TermOrigin | undefined>()
+  const [categoryFilter, setCategoryFilter] = useState<TermCategory | undefined>()
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
@@ -54,6 +57,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         q: query || undefined,
         applicable_direction: directionFilter,
         origin: originFilter,
+        category: categoryFilter,
         page,
         page_size: pageSize,
       })
@@ -65,7 +69,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     } finally {
       setLoading(false)
     }
-  }, [message, scope, query, directionFilter, originFilter, page, pageSize])
+  }, [message, scope, query, directionFilter, originFilter, categoryFilter, page, pageSize])
 
   useEffect(() => {
     load()
@@ -97,6 +101,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
       en: term.en,
       applicable_direction: term.applicable_direction,
       note: term.note ?? '',
+      category: term.category,
     })
     setFormConflicts([])
     setDialogOpen(true)
@@ -115,6 +120,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
       en: values.en,
       applicable_direction: values.applicable_direction,
       note: note ? note : null,
+      category: values.category,
     }
     setSaving(true)
     setFormConflicts([])
@@ -184,13 +190,13 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     if (projectId == null) return
     modal.confirm({
       title: '移到全局术语库',
-      content: `“${term.zh} / ${term.en}”将从本项目术语库移到全局术语库，对所有项目生效。确定移动吗？`,
+      content: `“${term.zh} / ${term.en}”以及原文相同的其他分类记录，将一起从本项目术语库移到全局术语库，对所有项目生效。确定移动吗？`,
       okText: '移动',
       cancelText: '取消',
       onOk: async () => {
         try {
-          await moveTermToGlobal(projectId, term.id)
-          message.success('已移到全局术语库')
+          const moved = await moveTermToGlobal(projectId, term.id)
+          message.success(`已移到全局术语库（${moved.length} 条）`)
           await load()
         } catch (err) {
           const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined
@@ -265,6 +271,20 @@ export default function TermsView({ projectId }: { projectId?: number }) {
   const columns: TableColumnsType<Term> = [
     { title: '中文', dataIndex: 'zh' },
     { title: '英文', dataIndex: 'en' },
+    {
+      title: '分类',
+      width: 120,
+      render: (_, term) => (
+        <Space orientation="vertical" size={2}>
+          <span>{term.category_label}</span>
+          {term.inconsistent && (
+            <Tooltip title="原文相同的其他分类记录译法和这条不一样；翻译时只用分类排在最前的那条">
+              <Tag color="red">译法不一致</Tag>
+            </Tooltip>
+          )}
+        </Space>
+      ),
+    },
     { title: '适用方向', dataIndex: 'applicable_direction_label', width: 110 },
     ...(isProject ? [globalColumn] : []),
     ...(isProject
@@ -316,6 +336,17 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           onChange={(v) => {
             setPage(1)
             setDirectionFilter(v)
+          }}
+        />
+        <Select
+          placeholder="分类"
+          allowClear
+          style={{ width: 120 }}
+          options={TERM_CATEGORY_OPTIONS}
+          value={categoryFilter}
+          onChange={(v) => {
+            setPage(1)
+            setCategoryFilter(v)
           }}
         />
         {isProject && (
@@ -410,6 +441,9 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           </Form.Item>
           <Form.Item label="适用方向" name="applicable_direction">
             <Select options={APPLICABLE_DIRECTION_OPTIONS} />
+          </Form.Item>
+          <Form.Item label="分类" name="category">
+            <Select options={TERM_CATEGORY_OPTIONS} />
           </Form.Item>
           <Form.Item label="备注" name="note">
             <Input.TextArea maxLength={1000} rows={3} />

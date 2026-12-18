@@ -45,6 +45,8 @@ class Term(Base):
     note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     zh_key: Mapped[str] = mapped_column(String(500), index=True)
     en_key: Mapped[str] = mapped_column(String(500), index=True)
+    # 术语分类（TermCategory）。同一组中英文出现在几种位置就存几条记录（ADR 0005）
+    category: Mapped[str] = mapped_column(String(20), default="other")
     # 术语来源（TermOrigin）：只对项目术语有意义，全局术语一律为 manual
     origin: Mapped[str] = mapped_column(String(20), default="manual")
     # 写入这条项目术语的翻译任务；人工新增、导入或改过译法的为空

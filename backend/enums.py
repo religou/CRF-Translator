@@ -48,6 +48,40 @@ _TERM_ORIGIN_LABELS = {
 }
 
 
+class TermCategory(str, Enum):
+    """术语分类：术语在 CRF 版面上出现的位置类型。成员顺序即同一原文多条记录之间的优先顺序（ADR 0005）。"""
+
+    form = "form"
+    variable = "variable"
+    option = "option"
+    cover = "cover"
+    other = "other"
+
+    @property
+    def label(self) -> str:
+        return _TERM_CATEGORY_LABELS[self]
+
+    @property
+    def rank(self) -> int:
+        return list(TermCategory).index(self)
+
+    @classmethod
+    def from_label(cls, label: str) -> "TermCategory":
+        for member, text in _TERM_CATEGORY_LABELS.items():
+            if text == label:
+                return member
+        raise ValueError(label)
+
+
+_TERM_CATEGORY_LABELS = {
+    TermCategory.form: "表单名称",
+    TermCategory.variable: "变量名称",
+    TermCategory.option: "选项",
+    TermCategory.cover: "封面标题",
+    TermCategory.other: "其他",
+}
+
+
 class TranslationDirection(str, Enum):
     """翻译方向。"""
 

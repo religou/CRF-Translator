@@ -3,9 +3,10 @@
 两个术语库存在同一张表里：project_id 为空的术语属于全局术语库，否则属于该项目的项目术语库。
 函数参数 project_id 为 None 时操作全局术语库。
 
-唯一性规则：在同一个翻译方向上，原文一侧的规范化表述在同一个术语库中必须唯一。
+唯一性规则：在同一个术语库、同一个翻译方向、同一个分类下，原文一侧的规范化表述必须唯一（ADR 0005）。
 双向术语同时占用英译中（原文=英文）和中译英（原文=中文）；
 仅英译中只占用英译中；仅中译英只占用中译英。
+同一原文不同分类的几条记录，译法允许不同；翻译时按分类顺序只取第一条（见 snapshot.py）。
 项目术语库与全局术语库之间不要求唯一：原文相同、译法不同的项目术语覆盖全局术语（ADR 0003），
 和全局术语完全相同的项目术语也允许（翻译后会把用到的全局术语复制进项目术语库，ADR 0004）。
 """
@@ -15,10 +16,10 @@ import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from backend.enums import ApplicableDirection, TermOrigin, TranslationDirection
+from backend.enums import ApplicableDirection, TermCategory, TermOrigin, TranslationDirection
 from backend.models import Term, utcnow
 
 # 所有术语库写操作（增删改、批量导入、候选术语通过）都在这把锁下执行。
@@ -41,6 +42,7 @@ class TermDraft:
     applicable_direction: ApplicableDirection
     ref: int | None = None
     note: str | None = None
+    category: TermCategory = TermCategory.other
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,11 @@ def source_keys(draft: TermDraft) -> list[tuple[TranslationDirection, str]]:
     return [zh2en]
 
 
+def unique_keys(draft: TermDraft) -> list[tuple[TranslationDirection, str, TermCategory]]:
+    """草稿在唯一性校验中占用的 (翻译方向, 原文一侧规范化表述, 分类)。"""
+    return [(direction, source, draft.category) for direction, source in source_keys(draft)]
+
+
 def _source_text(draft: TermDraft, direction: TranslationDirection) -> str:
     text = draft.en if direction is TranslationDirection.en2zh else draft.zh
     return text.strip()
@@ -89,14 +96,14 @@ def find_conflicts(
     drafts: Sequence[TermDraft], existing: Iterable[TermDraft]
 ) -> list[Conflict]:
     """返回草稿之间、草稿与已有术语之间的全部冲突。existing 的 ref 为术语 id。"""
-    occupied: dict[tuple[TranslationDirection, str], tuple[TermDraft, bool]] = {}
+    occupied: dict[tuple[TranslationDirection, str, TermCategory], tuple[TermDraft, bool]] = {}
     for term in existing:
-        for key in source_keys(term):
+        for key in unique_keys(term):
             occupied.setdefault(key, (term, True))
 
     conflicts: list[Conflict] = []
     for draft in drafts:
-        for key in source_keys(draft):
+        for key in unique_keys(draft):
             hit = occupied.get(key)
             if hit is None:
                 continue
@@ -112,7 +119,7 @@ def find_conflicts(
                     other_is_term=other_is_term,
                 )
             )
-        for key in source_keys(draft):
+        for key in unique_keys(draft):
             occupied.setdefault(key, (draft, False))
     return conflicts
 
@@ -127,6 +134,8 @@ def term_to_draft(term: Term) -> TermDraft:
         en=term.en,
         applicable_direction=ApplicableDirection(term.applicable_direction),
         ref=term.id,
+        note=term.note,
+        category=TermCategory(term.category or TermCategory.other.value),
     )
 
 
@@ -171,6 +180,7 @@ def apply_draft(term: Term, draft: TermDraft) -> None:
     term.en = draft.en.strip()
     term.applicable_direction = draft.applicable_direction.value
     term.note = _clean_note(draft.note)
+    term.category = draft.category.value
     term.zh_key = normalize_key(term.zh)
     term.en_key = normalize_key(term.en)
     term.updated_at = utcnow()
@@ -187,6 +197,9 @@ def new_term(
     return term
 
 
+CATEGORY_ORDER = case({c.value: c.rank for c in TermCategory}, value=Term.category, else_=len(TermCategory))
+
+
 def list_terms(
     session: Session,
     project_id: int | None,
@@ -195,10 +208,13 @@ def list_terms(
     page: int = 1,
     page_size: int = 20,
     origin: TermOrigin | None = None,
+    category: TermCategory | None = None,
 ) -> tuple[list[Term], int]:
     conditions = [in_termbase(project_id)]
     if origin is not None:
         conditions.append(Term.origin == origin.value)
+    if category is not None:
+        conditions.append(Term.category == category.value)
     if q and q.strip():
         q = q.strip()
         conditions.append(
@@ -212,7 +228,8 @@ def list_terms(
     stmt = (
         select(Term)
         .where(*conditions)
-        .order_by(Term.updated_at.desc(), Term.id.desc())
+        # 按原文排列，同一原文的几条记录排在一起，组内按分类顺序
+        .order_by(Term.en_key, Term.zh_key, CATEGORY_ORDER, Term.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -284,20 +301,61 @@ def bulk_insert(session: Session, project_id: int | None, drafts: Sequence[TermD
         return len(drafts)
 
 
-def move_to_global(session: Session, project_id: int, term_id: int) -> Term:
-    """把项目术语移到全局术语库。全局术语库在同一翻译方向上已有相同原文时抛 TermConflictError，不移动。"""
+def same_source_terms(session: Session, project_id: int | None, term: Term) -> list[Term]:
+    """术语库里和 term 在某个翻译方向上原文相同的全部记录（含 term 本身，不看分类），按分类顺序排列。"""
+    keys = set(source_keys(term_to_draft(term)))
+    nearby = session.scalars(
+        select(Term).where(in_termbase(project_id), or_(Term.en_key == term.en_key, Term.zh_key == term.zh_key))
+    )
+    group = [t for t in nearby if keys & set(source_keys(term_to_draft(t)))]
+    return sorted(group, key=lambda t: (TermCategory(t.category).rank, t.id))
+
+
+def move_to_global(session: Session, project_id: int, term_id: int) -> list[Term]:
+    """把项目术语和原文相同的其他记录一起移到全局术语库，保留各自的分类。
+
+    全局术语库在同一翻译方向上已有相同原文（不看分类）时抛 TermConflictError，整组不移动。
+    """
     with TERMBASE_WRITE_LOCK:
         term = get_term(session, project_id, term_id)
-        draft = term_to_draft(term)
-        conflicts = find_conflicts([draft], _nearby(session, draft, None, None))
+        group = same_source_terms(session, project_id, term)
+        conflicts = []
+        for member in group:
+            draft = term_to_draft(member)
+            occupied = [
+                TermDraft(t.zh, t.en, t.applicable_direction, ref=t.ref, category=draft.category)
+                for t in _nearby(session, draft, None, None)
+            ]
+            conflicts += find_conflicts([draft], occupied)
         if conflicts:
             raise TermConflictError(conflicts)
-        term.project_id = None
-        term.origin = TermOrigin.manual.value
-        term.source_job_id = None
-        term.updated_at = utcnow()
+        now = utcnow()
+        for member in group:
+            member.project_id = None
+            member.origin = TermOrigin.manual.value
+            member.source_job_id = None
+            member.updated_at = now
         session.commit()
-        return term
+        return group
+
+
+def inconsistent_ids(session: Session, project_id: int | None, terms: Sequence[Term]) -> set[int]:
+    """terms 中和同一术语库里原文相同的其他记录译法不一致的术语 id（ADR 0005）。"""
+    if not terms:
+        return set()
+    zh_keys = {t.zh_key for t in terms}
+    en_keys = {t.en_key for t in terms}
+    nearby = list(session.scalars(
+        select(Term).where(in_termbase(project_id), or_(Term.zh_key.in_(zh_keys), Term.en_key.in_(en_keys)))
+    ))
+    translations: dict[tuple[TranslationDirection, str], set[tuple[str, str]]] = {}
+    for t in nearby:
+        for key in source_keys(term_to_draft(t)):
+            translations.setdefault(key, set()).add((t.zh_key, t.en_key))
+    return {
+        t.id for t in terms
+        if any(len(translations.get(key, ())) > 1 for key in source_keys(term_to_draft(t)))
+    }
 
 
 @dataclass

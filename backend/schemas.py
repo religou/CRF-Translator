@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from backend.enums import ApplicableDirection, JobStatus, TermOrigin, TranslationDirection
+from backend.enums import ApplicableDirection, JobStatus, TermCategory, TermOrigin, TranslationDirection
 from backend.models import Project, Term, TranslationJob
 from backend.termbase import Conflict, GlobalRelation, TermDraft
 from backend.translation import stage_label
@@ -15,6 +15,7 @@ class TermIn(BaseModel):
     en: str = Field(max_length=500)
     applicable_direction: ApplicableDirection = ApplicableDirection.both
     note: str | None = Field(default=None, max_length=1000)
+    category: TermCategory = TermCategory.other
 
     @field_validator("zh", "en")
     @classmethod
@@ -31,6 +32,7 @@ class TermIn(BaseModel):
             applicable_direction=self.applicable_direction,
             ref=ref,
             note=self.note,
+            category=self.category,
         )
 
 
@@ -59,6 +61,10 @@ class TermOut(BaseModel):
     applicable_direction: ApplicableDirection
     applicable_direction_label: str
     note: str | None
+    category: TermCategory
+    category_label: str
+    # 同一术语库里原文相同的其他记录（不同分类）译法和它不一样（ADR 0005）
+    inconsistent: bool = False
     updated_at: datetime
     # 只对项目术语有意义：来源、写入它的翻译任务，以及和全局术语库的关系
     origin: TermOrigin
@@ -70,9 +76,14 @@ class TermOut(BaseModel):
 
     @classmethod
     def from_term(
-        cls, term: Term, relation: GlobalRelation | None = None, source_filename: str | None = None
+        cls,
+        term: Term,
+        relation: GlobalRelation | None = None,
+        source_filename: str | None = None,
+        inconsistent: bool = False,
     ) -> "TermOut":
         direction = ApplicableDirection(term.applicable_direction)
+        category = TermCategory(term.category or TermCategory.other.value)
         origin = TermOrigin(term.origin or TermOrigin.manual.value)
         return cls(
             id=term.id,
@@ -81,6 +92,9 @@ class TermOut(BaseModel):
             applicable_direction=direction,
             applicable_direction_label=direction.label,
             note=term.note,
+            category=category,
+            category_label=category.label,
+            inconsistent=inconsistent,
             updated_at=term.updated_at,
             origin=origin,
             origin_label=origin.label,

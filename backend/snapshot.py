@@ -9,7 +9,7 @@ import csv
 from collections.abc import Iterable
 from pathlib import Path
 
-from backend.enums import ApplicableDirection, TranslationDirection
+from backend.enums import ApplicableDirection, TermCategory, TranslationDirection
 from backend.models import Term
 from backend.termbase import normalize_key
 
@@ -28,23 +28,39 @@ def _row(term: Term, direction: TranslationDirection, termbase: str) -> tuple[st
     return term.zh, term.en, direction.lang_out, termbase
 
 
+def _by_category(terms: Iterable[Term]) -> list[Term]:
+    return sorted(terms, key=lambda t: (TermCategory(t.category or TermCategory.other.value).rank, t.id))
+
+
+def _first_per_source(
+    terms: Iterable[Term], direction: TranslationDirection, termbase: str, taken: set[str]
+) -> list[tuple[str, str, str, str]]:
+    """同一原文（规范化后）只取一条：按分类顺序，再按 id（ADR 0005）。taken 里的原文跳过，取到的加入 taken。"""
+    applicable = _applicable(direction)
+    rows = []
+    for term in _by_category(terms):
+        if term.applicable_direction not in applicable:
+            continue
+        row = _row(term, direction, termbase)
+        key = normalize_key(row[0])
+        if key in taken:
+            continue
+        taken.add(key)
+        rows.append(row)
+    return rows
+
+
 def snapshot_rows(
     global_terms: Iterable[Term], project_terms: Iterable[Term], direction: TranslationDirection
 ) -> list[tuple[str, str, str, str]]:
-    """该翻译方向上生效的术语：项目术语在前，再是未被项目术语覆盖的全局术语，各自按 id 升序。
+    """该翻译方向上生效的术语：项目术语在前，再是未被项目术语覆盖的全局术语。
 
-    项目术语覆盖原文（规范化后）相同的全局术语（ADR 0003）。
+    项目术语覆盖原文（规范化后）相同的全局术语，不看分类（ADR 0003、0005）。
+    同一术语库里原文相同的几条记录（不同分类）只取一条，按分类顺序取第一条。
     """
-    applicable = _applicable(direction)
-    project = [t for t in sorted(project_terms, key=lambda t: t.id) if t.applicable_direction in applicable]
-    rows = [_row(t, direction, PROJECT) for t in project]
-    overridden = {normalize_key(row[0]) for row in rows}
-    for term in sorted(global_terms, key=lambda t: t.id):
-        if term.applicable_direction not in applicable:
-            continue
-        row = _row(term, direction, GLOBAL)
-        if normalize_key(row[0]) not in overridden:
-            rows.append(row)
+    taken: set[str] = set()
+    rows = _first_per_source(project_terms, direction, PROJECT, taken)
+    rows += _first_per_source(global_terms, direction, GLOBAL, taken)
     return rows
 
 

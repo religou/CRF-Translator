@@ -19,7 +19,9 @@ from helpers import ensure_project
 
 
 def write_pdf(path, lines):
+    """内容放在第 2 页：第 1 页字号最大的文字会被判为封面标题。"""
     doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "Cover", fontsize=30)
     page = doc.new_page()
     for i, line in enumerate(lines):
         page.insert_text((72, 72 + 20 * i), line)

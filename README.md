@@ -2,7 +2,7 @@
 
 在项目（一个临床研究）里上传 PDF，按全局术语库和该项目的项目术语库在中英文之间翻译，保留原排版，输出双语对照 PDF 和纯译文 PDF。PDF 解析与生成使用 [BabelDOC](https://github.com/funstory-ai/BabelDOC)（通过 pdf2zh_next 调用，见 `docs/adr/0001-通过-pdf2zh-next-调用-babeldoc.md`；用的是恒瑞 fork，wheel 在 `vendor/wheels/`，见 `docs/adr/0002-使用恒瑞-babeldoc-fork.md`），大模型使用公司的 OpenAI 兼容网关。
 
-项目、全局术语库、项目术语库、术语、适用方向、术语来源、自动抽取术语、术语快照、翻译方向、翻译任务、双语对照 PDF、纯译文 PDF 等名词的定义见 [GLOSSARY.md](GLOSSARY.md)。
+项目、全局术语库、项目术语库、术语、适用方向、术语分类、术语来源、自动抽取术语、术语快照、翻译方向、翻译任务、双语对照 PDF、纯译文 PDF 等名词的定义见 [GLOSSARY.md](GLOSSARY.md)。
 
 技术栈：FastAPI + SQLAlchemy 2.0 + Alembic + MySQL 8（后端），React 19 + TypeScript + Ant Design 6（前端，构建后由后端在 8000 端口提供）。
 
