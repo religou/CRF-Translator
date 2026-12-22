@@ -24,6 +24,8 @@ class TranslateRequest:
     glossary_csv: Path | None
     translate_table_text: bool
     auto_extract_terms: bool
+    # 页眉上算作页面标记的文字，即项目方案编号
+    page_mark_texts: tuple[str, ...] = ()
 
 
 def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "SettingsModel":
@@ -63,6 +65,7 @@ def babeldoc_env(app_settings: AppSettings) -> dict[str, str]:
         "BABELDOC_MERGE_CELL_LINES": app_settings.babeldoc_merge_cell_lines,
         "BABELDOC_GLOSSARY_IGNORE_WHITESPACE": app_settings.babeldoc_glossary_ignore_whitespace,
         "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT": app_settings.babeldoc_keep_glossaries_with_auto_extract,
+        "BABELDOC_KEEP_PAGE_MARKS": app_settings.babeldoc_keep_page_marks,
     }
     return {name: "1" if enabled else "0" for name, enabled in options.items()}
 
@@ -74,6 +77,8 @@ async def pdf2zh_translate(app_settings: AppSettings, req: TranslateRequest) -> 
     # pdf2zh_next 在子进程里构造 BabelDOC 配置，子进程启动时继承本进程的环境变量，
     # 所以在调用前写入；.env 里的配置只有 AppSettings 读得到，不会自动进入环境变量。
     os.environ.update(babeldoc_env(app_settings))
+    # 每个任务不同；JobRunner 一次只运行一个任务，所以直接写进程环境变量
+    os.environ["BABELDOC_PAGE_MARK_TEXTS"] = "\n".join(req.page_mark_texts)
     settings = build_pdf2zh_settings(app_settings, req)
     async for event in do_translate_async_stream(settings, req.input_pdf):
         yield event

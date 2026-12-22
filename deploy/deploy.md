@@ -184,6 +184,7 @@ BABELDOC_EXPAND_BEFORE_SHRINK=true
 BABELDOC_MERGE_CELL_LINES=true
 BABELDOC_GLOSSARY_IGNORE_WHITESPACE=true
 BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT=true
+BABELDOC_KEEP_PAGE_MARKS=true
 MAX_UPLOAD_MB=500
 APP_VERSION=CRF Translation V0.0.1
 FILE_RETENTION_DAYS=30
@@ -207,6 +208,7 @@ TZ=Asia/Shanghai
 | `BABELDOC_MERGE_CELL_LINES` | 否 | `true` | 表格单元格里折成多行的文字合成一段再翻译。设为 `false` 时每行单独翻译，窄列表头（如折成 Star / t / Dat / e 的 Start Date）会译成碎片 |
 | `BABELDOC_GLOSSARY_IGNORE_WHITESPACE` | 否 | `true` | 术语匹配时忽略空白，单元格合并后被拆开的词（如 `Star t Dat e`）也能命中术语库 |
 | `BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT` | 否 | `true` | 项目里的翻译一律开启自动术语抽取；这个选项让翻译照样按全局术语库和项目术语库执行，原文相同时优先于自动抽取的术语。设为 `false` 时只用自动抽取的术语（BabelDOC 原本的做法），术语库不生效 |
+| `BABELDOC_KEEP_PAGE_MARKS` | 否 | `true` | 页眉页脚里的版本号、页码和页眉上的项目方案编号保持原样：不翻译、不重新排版、不抽取为术语。页脚日期照常翻译。设为 `false` 时这些内容会被翻译并重新排版（页码可能变成小字） |
 | `MAX_UPLOAD_MB`                 | 否   | `500`                    | 单个上传 PDF 的大小上限（MB）。调大时 Nginx 的 `client_max_body_size` 和公司代理的上限也要一起调                                                             |
 | `APP_VERSION`                   | 否   | `CRF Translation V0.0.1` | 页面底部显示的版本号                                                                                                                                         |
 | `FILE_RETENTION_DAYS`           | 否   | `30`                     | 上传的 PDF、双语对照 PDF 与纯译文 PDF 的保留天数，超期自动删除。术语快照永久保留                                                                             |

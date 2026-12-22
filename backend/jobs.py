@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from backend.config import AppSettings
 from backend.enums import JobStatus, TranslationDirection
-from backend.models import TranslationJob, utcnow
+from backend.models import Project, TranslationJob, utcnow
 from backend.project_termbase import fill_project_termbase
 from backend.snapshot import snapshot_rows, write_snapshot_csv
 from backend.termbase import all_terms
@@ -302,11 +302,17 @@ class JobRunner:
         self._update(job.id, snapshot_path=relative)
         return path if rows else None
 
+    def _project_code(self, job: TranslationJob) -> str:
+        with self._session_factory() as session:
+            project = session.get(Project, job.project_id)
+            return project.code if project is not None else ""
+
     async def _execute(self, job: TranslationJob) -> None:
         job_id = job.id
         last_error: dict | None = None
         try:
             glossary_csv = await asyncio.to_thread(self._write_snapshot, job)
+            project_code = await asyncio.to_thread(self._project_code, job)
             req = TranslateRequest(
                 input_pdf=source_pdf_path(self._settings, job_id),
                 output_dir=job_dir(self._settings, job_id),
@@ -314,6 +320,7 @@ class JobRunner:
                 glossary_csv=glossary_csv,
                 translate_table_text=job.translate_table_text,
                 auto_extract_terms=job.auto_extract_terms,
+                page_mark_texts=(project_code,) if project_code else (),
             )
             result = None
             last_write = 0.0

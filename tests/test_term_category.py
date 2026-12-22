@@ -147,3 +147,26 @@ def test_move_to_global_moves_whole_group(client):
     resp = client.post(f"{P1}/terms/{c['id']}/move-to-global")
     assert resp.status_code == 409
     assert client.get(f"{P1}/terms").json()["total"] == 2
+
+
+def test_page_marks_are_ignored(tmp_path):
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 100), "Cover", fontsize=27)
+    page = doc.new_page()
+    page.insert_text((105, 30), "SHR-TEST-001", fontsize=10)              # 页眉方案编号
+    page.draw_rect(pymupdf.Rect(100, 40, 496, 700), color=(0, 0, 0))       # 表格外框
+    page.insert_text((110, 100), "Study ID", fontsize=10)
+    page.insert_text((260, 100), "SHR-TEST-001", fontsize=10)             # 表格里的同一文字照常参与
+    page.insert_text((105, 820), "V5.0", fontsize=10)                     # 页脚版本号
+    page.insert_text((305, 820), "2/144", fontsize=10)                    # 页脚页码
+    page.insert_text((440, 820), "23 Oct 2026", fontsize=10)              # 页脚日期照常参与
+    path = tmp_path / "marks.pdf"
+    doc.save(path)
+    lines = classify_lines(path, ("shr-test-001",))
+    texts = [line.text.strip() for line in lines]
+    assert "V5.0" not in texts and "2/144" not in texts
+    assert texts.count("SHR-TEST-001") == 1
+    assert categories_for("SHR-TEST-001", lines) == [C.other]  # 表格里 Study ID 右边的值
+    assert categories_for("23 Oct 2026", lines) == [C.other]
+    # 不传方案编号时，页眉上的方案编号照常参与
+    assert texts.count("SHR-TEST-001") < [line.text.strip() for line in classify_lines(path)].count("SHR-TEST-001")

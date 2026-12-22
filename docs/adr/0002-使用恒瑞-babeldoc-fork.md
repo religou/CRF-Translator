@@ -6,6 +6,8 @@ BabelDOC 0.7.1 排版时，译文放不下原文框就先按 5% 一档缩小字�
 
 0.7.1+hengrui.4 又新增两个选项，处理表格单元格里折行的文字。版面模型通常不给表格里的文字生成文本框，BabelDOC 就把单元格的每一行当成一段单独翻译，窄列表头（如折成 `Star / t / Dat / e` 的 Start Date）会译成"星 t 数据 e"这类碎片。`merge_cell_lines` 把同一单元格里上下相接的行合成一段，行与行之间补空格（`Star t Dat e`）；`glossary_ignore_whitespace` 在术语匹配时再去掉空白匹配一次，让这种被拆开的词也能命中术语库。CRF 全文有 67 页、484 处单元格因此合成一段。后端按应用配置项 `BABELDOC_MERGE_CELL_LINES`、`BABELDOC_GLOSSARY_IGNORE_WHITESPACE`（都默认开）写入同名环境变量。
 
+0.7.1+hengrui.7 新增 `keep_page_marks`：页眉页脚里的版本号、页码和页眉上的项目方案编号（页面标记）按原文字体和位置输出，不翻译，也不进入术语抽取；页脚日期照常翻译。后端按应用配置项 `BABELDOC_KEEP_PAGE_MARKS`（默认开）写入同名环境变量，并在每个任务开始时把项目方案编号写入 `BABELDOC_PAGE_MARK_TEXTS`。
+
 0.7.1+hengrui.6 修正单元格合并：逗号这类矮小的字符被版面解析分到单独一行时，先按字体框把同一行的碎片左右拼回去，再做上下合并。否则碎片会单独翻译并画在整格译文上，整格还会少字，`Abnormal, Not Clinically Significant` 曾被译成“异常且有临床意义”。
 
 0.7.1+hengrui.5 新增 `keep_glossaries_with_auto_extract`：开启自动抽取术语时，术语快照照常生效，并优先于自动抽取的术语，原因见 ADR 0003。后端按应用配置项 `BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT`（默认开）写入同名环境变量。

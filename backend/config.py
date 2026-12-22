@@ -34,6 +34,8 @@ class AppSettings(BaseSettings):
     # 开启自动抽取术语时，BabelDOC 原本只用自动抽取的术语翻译，术语快照不生效。
     # 打开后术语快照照常生效，原文相同时优先于自动抽取的术语（ADR 0003）。
     babeldoc_keep_glossaries_with_auto_extract: bool = True
+    # 页眉页脚里的版本号、页码和页眉上的项目方案编号（页面标记）保持原样：不翻译、不重新排版、不抽取为术语。
+    babeldoc_keep_page_marks: bool = True
     max_upload_mb: int = 500
     # 页面底部显示的版本号
     app_version: str = "CRF Translation V0.0.1"

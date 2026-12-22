@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.enums import ApplicableDirection, TermCategory, TermOrigin, TranslationDirection
-from backend.models import Term, TranslationJob
+from backend.models import Project, Term, TranslationJob
 from backend.snapshot import GLOBAL
 from backend.term_category import Line, categories_for, classify_lines
 from backend.termbase import (
@@ -113,7 +113,9 @@ def fill_project_termbase(
     auto_terms_csv: Path | None,
 ) -> FillResult:
     direction = TranslationDirection(job.direction)
-    lines = classify_lines(source_pdf) if source_pdf.is_file() else []
+    project = session.get(Project, job.project_id)
+    marks = (project.code,) if project is not None else ()
+    lines = classify_lines(source_pdf, marks) if source_pdf.is_file() else []
     with TERMBASE_WRITE_LOCK:
         global_drafts = (
             used_global_drafts(session, snapshot_csv, direction, lines)

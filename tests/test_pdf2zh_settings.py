@@ -59,6 +59,7 @@ BABELDOC_OPTIONS = {
     "babeldoc_merge_cell_lines": "BABELDOC_MERGE_CELL_LINES",
     "babeldoc_glossary_ignore_whitespace": "BABELDOC_GLOSSARY_IGNORE_WHITESPACE",
     "babeldoc_keep_glossaries_with_auto_extract": "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT",
+    "babeldoc_keep_page_marks": "BABELDOC_KEEP_PAGE_MARKS",
 }
 
 
@@ -78,18 +79,33 @@ async def test_babeldoc_env_is_set_before_translation(settings, tmp_path, monkey
     import pdf2zh_next.high_level as high_level
 
     seen = []
+    marks = []
 
     async def fake_stream(pdf_settings, input_pdf):
         seen.append(os.environ.get("BABELDOC_EXPAND_BEFORE_SHRINK"))
+        marks.append(os.environ.get("BABELDOC_PAGE_MARK_TEXTS"))
         yield {"type": "finish"}
 
     monkeypatch.setattr(high_level, "do_translate_async_stream", fake_stream)
     monkeypatch.delenv("BABELDOC_EXPAND_BEFORE_SHRINK", raising=False)
     off = settings.model_copy(update={"babeldoc_expand_before_shrink": False})
     events = [e async for e in pdf2zh_translate(off, make_request(tmp_path))]
-    events += [e async for e in pdf2zh_translate(settings, make_request(tmp_path))]
+    req = make_request(tmp_path)
+    req.page_mark_texts = ("SHR-A2102-303",)
+    events += [e async for e in pdf2zh_translate(settings, req)]
     assert events == [{"type": "finish"}] * 2
     assert seen == ["0", "1"]
+    # 页眉上的项目方案编号按任务传给 BabelDOC，没有时清空，不沿用上一个任务的
+    assert marks == ["", "SHR-A2102-303"]
+
+
+def test_installed_babeldoc_reads_page_mark_texts(monkeypatch):
+    from babeldoc.format.pdf.translation_config import _resolve_page_mark_texts
+
+    monkeypatch.setenv("BABELDOC_PAGE_MARK_TEXTS", "SHR-A2102-303\n  \nSHR-X")
+    assert _resolve_page_mark_texts(None) == ["SHR-A2102-303", "SHR-X"]
+    monkeypatch.delenv("BABELDOC_PAGE_MARK_TEXTS")
+    assert _resolve_page_mark_texts(None) == []
 
 
 @pytest.mark.parametrize(("raw", "expected"), [("1", True), ("0", False), (None, False)])
@@ -108,12 +124,13 @@ def test_installed_babeldoc_reads_expand_env(raw, expected, monkeypatch):
     ("attribute", "env"),
     [("merge_cell_lines", "BABELDOC_MERGE_CELL_LINES"),
      ("glossary_ignore_whitespace", "BABELDOC_GLOSSARY_IGNORE_WHITESPACE"),
-     ("keep_glossaries_with_auto_extract", "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT")],
+     ("keep_glossaries_with_auto_extract", "BABELDOC_KEEP_GLOSSARIES_WITH_AUTO_EXTRACT"),
+     ("keep_page_marks", "BABELDOC_KEEP_PAGE_MARKS")],
 )
 @pytest.mark.parametrize(("raw", "expected"), [("1", True), ("0", False), (None, False)])
 def test_installed_babeldoc_reads_cell_env(attribute, env, raw, expected, monkeypatch):
     # 表格单元格两个选项从 0.7.1+hengrui.4 起才有，keep_glossaries_with_auto_extract 从 hengrui.5 起才有；
-    # 这里失败说明 vendor/wheels/ 里的 fork 版本太旧。
+    # keep_page_marks 从 hengrui.7 起才有；这里失败说明 vendor/wheels/ 里的 fork 版本太旧。
     import inspect
 
     from babeldoc.format.pdf.translation_config import TranslationConfig, _resolve_bool_option

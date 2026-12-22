@@ -13,6 +13,9 @@
 5. 变量名称：在表格里，且是所在行（上下有重叠的几行）里最左边的非数字文字。
 6. 其他：其余的行，包括表格外的页眉页脚。
 规则只看底色是否为白色、色块宽度相对表格宽度、对齐关系，不写死颜色和坐标，换一个 CRF 模板也适用。
+
+页面标记（表格上方或下方的版本号、页码和页眉上的项目方案编号）不参与匹配，和 BabelDOC fork 的
+keep_page_marks 判断一致。
 """
 
 import re
@@ -29,6 +32,10 @@ ALIGN_TOLERANCE = 3.0
 # 封面标题：和第 1 页最大字号相差不超过这个值的文字
 COVER_SIZE_TOLERANCE = 0.5
 _WHITESPACE = re.compile(r"\s+")
+PAGE_NUMBER = re.compile(r"^\d+/\d+$")
+VERSION = re.compile(r"^v\d+(\.\d+)*$")
+# 比页面高度的这个比例还高的图形（页面边框、底图）不用来判断表格的上下边界
+PAGE_MARK_MAX_SHAPE_HEIGHT = 0.9
 _NUMERIC = re.compile(r"^[\d\s.,#/:-]*$")
 
 
@@ -125,8 +132,25 @@ def _classify_line(line, raw, table, fills, table_width, cover_size, option_x) -
     return TermCategory.variable
 
 
-def classify_lines(pdf_path: Path) -> list[Line]:
-    """PDF 里每一行文字及其分类。"""
+def _page_marks(page, raw: list[_RawLine], texts: set[str]) -> list[bool]:
+    """每一行是否是页面标记：在所有图形上方或下方，且是版本号、页码或 texts 里的文字。"""
+    shapes = [d["rect"] for d in page.get_drawings()
+              if d["rect"].height <= PAGE_MARK_MAX_SHAPE_HEIGHT * page.rect.height]
+    if not shapes:
+        return [False] * len(raw)
+    top = min(r.y0 for r in shapes)
+    bottom = max(r.y1 for r in shapes)
+    flags = []
+    for line in raw:
+        in_margin = line.y1 <= top + 1 or line.y0 >= bottom - 1
+        text = compact(line.text)
+        flags.append(in_margin and bool(PAGE_NUMBER.match(text) or VERSION.match(text) or text in texts))
+    return flags
+
+
+def classify_lines(pdf_path: Path, page_mark_texts: tuple[str, ...] = ()) -> list[Line]:
+    """PDF 里每一行文字及其分类，不含页面标记。page_mark_texts：页眉上算作页面标记的文字（项目方案编号）。"""
+    texts = {compact(t) for t in page_mark_texts if t.strip()}
     import pymupdf
 
     lines: list[Line] = []
@@ -141,6 +165,8 @@ def classify_lines(pdf_path: Path) -> list[Line]:
                     x0, y0, x1, y1 = line["bbox"]
                     size = max(span["size"] for span in line["spans"])
                     raw.append(_RawLine(text, x0, y0, x1, y1, size))
+            marks = _page_marks(page, raw, texts)
+            raw = [line for line, mark in zip(raw, marks) if not mark]
             categories = _classify_page(page, index, raw)
             for line, category in zip(raw, categories):
                 lines.append(Line(index + 1, line.text, compact(line.text), category, _normalize(line.text)))
