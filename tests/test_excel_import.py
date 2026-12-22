@@ -108,7 +108,7 @@ def test_invalid_rows_rejected_with_row_numbers(client):
             ["受试者编号", "Subject ID", "双向"],
             ["  ", "Visit Date", "双向"],
             ["不良事件", "Adverse Event", "英译中"],
-            ["访视日期", None, None],
+            ["访视日期", None, "双向"],  # 全局术语库允许英文为空，但适用方向只能是仅中译英
         ]
     )
     resp = upload(client, data)
@@ -118,7 +118,7 @@ def test_invalid_rows_rejected_with_row_numbers(client):
     assert detail["invalid_rows"] == [
         {"row": 3, "reason": "中文为空"},
         {"row": 4, "reason": "适用方向无效：英译中"},
-        {"row": 5, "reason": "英文为空"},
+        {"row": 5, "reason": "英文为空时，适用方向只能是“仅中译英”"},
     ]
     assert term_count(client) == 0
 

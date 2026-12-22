@@ -6,24 +6,30 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.enums import ApplicableDirection, JobStatus, TermCategory, TermOrigin, TranslationDirection
 from backend.models import Project, Term, TranslationJob
-from backend.termbase import Conflict, GlobalRelation, TermDraft
+from backend.termbase import Conflict, GlobalRelation, TermDraft, is_pending
 from backend.translation import stage_label
 
 
 class TermIn(BaseModel):
     zh: str = Field(max_length=500)
-    en: str = Field(max_length=500)
+    # 全局术语的英文可以暂时为空（待补英文），见 termbase.check_pending_en
+    en: str = Field(default="", max_length=500)
     applicable_direction: ApplicableDirection = ApplicableDirection.both
     note: str | None = Field(default=None, max_length=1000)
     category: TermCategory = TermCategory.other
 
-    @field_validator("zh", "en")
+    @field_validator("zh")
     @classmethod
     def _not_blank(cls, value: str) -> str:
         value = value.strip()
         if not value:
             raise ValueError("不能为空")
         return value
+
+    @field_validator("en")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
 
     def to_draft(self, ref: int | None = None) -> TermDraft:
         return TermDraft(
@@ -61,6 +67,8 @@ class TermOut(BaseModel):
     applicable_direction: ApplicableDirection
     applicable_direction_label: str
     note: str | None
+    # 英文为空的全局术语：在补上英文之前不参与翻译
+    pending_en: bool = False
     category: TermCategory
     category_label: str
     # 同一术语库里原文相同的其他记录（不同分类）译法和它不一样（ADR 0005）
@@ -92,6 +100,7 @@ class TermOut(BaseModel):
             applicable_direction=direction,
             applicable_direction_label=direction.label,
             note=term.note,
+            pending_en=is_pending(term),
             category=category,
             category_label=category.label,
             inconsistent=inconsistent,

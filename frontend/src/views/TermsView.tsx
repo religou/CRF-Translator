@@ -47,6 +47,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
   const [directionFilter, setDirectionFilter] = useState<ApplicableDirection | undefined>()
   const [originFilter, setOriginFilter] = useState<TermOrigin | undefined>()
   const [categoryFilter, setCategoryFilter] = useState<TermCategory | undefined>()
+  const [pendingFilter, setPendingFilter] = useState<boolean | undefined>()
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
 
@@ -58,6 +59,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         applicable_direction: directionFilter,
         origin: originFilter,
         category: categoryFilter,
+        pending_en: pendingFilter,
         page,
         page_size: pageSize,
       })
@@ -69,7 +71,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     } finally {
       setLoading(false)
     }
-  }, [message, scope, query, directionFilter, originFilter, categoryFilter, page, pageSize])
+  }, [message, scope, query, directionFilter, originFilter, categoryFilter, pendingFilter, page, pageSize])
 
   useEffect(() => {
     load()
@@ -270,7 +272,17 @@ export default function TermsView({ projectId }: { projectId?: number }) {
 
   const columns: TableColumnsType<Term> = [
     { title: '中文', dataIndex: 'zh' },
-    { title: '英文', dataIndex: 'en' },
+    {
+      title: '英文',
+      render: (_, term) =>
+        term.pending_en ? (
+          <Tooltip title="补上英文之前不参与翻译">
+            <Tag color="gold">待补英文</Tag>
+          </Tooltip>
+        ) : (
+          term.en
+        ),
+    },
     {
       title: '分类',
       width: 120,
@@ -349,6 +361,22 @@ export default function TermsView({ projectId }: { projectId?: number }) {
             setCategoryFilter(v)
           }}
         />
+        {!isProject && (
+          <Select
+            placeholder="状态"
+            allowClear
+            style={{ width: 120 }}
+            options={[
+              { value: 'pending', label: '待补英文' },
+              { value: 'ready', label: '已有英文' },
+            ]}
+            value={pendingFilter == null ? undefined : pendingFilter ? 'pending' : 'ready'}
+            onChange={(v) => {
+              setPage(1)
+              setPendingFilter(v == null ? undefined : v === 'pending')
+            }}
+          />
+        )}
         {isProject && (
           <Select
             placeholder="来源"
@@ -435,7 +463,8 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           <Form.Item
             label="英文"
             name="en"
-            rules={[{ required: true, whitespace: true, message: '请输入英文' }]}
+            rules={isProject ? [{ required: true, whitespace: true, message: '请输入英文' }] : []}
+            extra={isProject ? undefined : '可以暂时留空（待补英文），这时适用方向只能是“仅中译英”，补上英文之前不参与翻译'}
           >
             <Input maxLength={500} />
           </Form.Item>

@@ -77,6 +77,7 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         applicable_direction: ApplicableDirection | None = None,
         origin: TermOrigin | None = None,
         category: TermCategory | None = None,
+        pending_en: bool | None = None,
         page: int = 1,
         page_size: int = 20,
         project_id: int | None = Depends(scope),
@@ -85,7 +86,8 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         page = max(page, 1)
         page_size = min(max(page_size, 1), 200)
         terms, total = termbase.list_terms(
-            session, project_id, q, applicable_direction, page, page_size, origin=origin, category=category
+            session, project_id, q, applicable_direction, page, page_size, origin=origin, category=category,
+            pending_en=pending_en,
         )
         return Page[TermOut](items=outs(session, project_id, terms), total=total)
 
@@ -95,6 +97,8 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
     ):
         try:
             term = termbase.create_term(session, project_id, body.to_draft())
+        except termbase.TermInvalidError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except termbase.TermConflictError as exc:
             raise conflict_http(
                 f"与{label}中已有术语冲突", [ConflictOut.from_conflict(c) for c in exc.conflicts]
@@ -121,7 +125,7 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         file: UploadFile, project_id: int | None = Depends(scope), session: Session = Depends(get_session)
     ):
         try:
-            drafts, invalid_rows = excel.parse_import(file.file.read())
+            drafts, invalid_rows = excel.parse_import(file.file.read(), allow_empty_en=project_id is None)
         except excel.ExcelReadError as exc:
             raise HTTPException(status_code=422, detail="无法读取 Excel 文件") from exc
         if invalid_rows:
@@ -152,6 +156,8 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
             term = termbase.update_term(session, project_id, term_id, body.to_draft(ref=term_id))
         except termbase.TermNotFoundError as exc:
             raise HTTPException(status_code=404, detail="术语不存在") from exc
+        except termbase.TermInvalidError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except termbase.TermConflictError as exc:
             raise conflict_http(
                 f"与{label}中已有术语冲突",

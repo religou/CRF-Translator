@@ -7,6 +7,9 @@
 双向术语同时占用英译中（原文=英文）和中译英（原文=中文）；
 仅英译中只占用英译中；仅中译英只占用中译英。
 同一原文不同分类的几条记录，译法允许不同；翻译时按分类顺序只取第一条（见 snapshot.py）。
+
+待补英文：全局术语的英文可以暂时为空，这时适用方向只能是仅中译英，不参与翻译、不复制进项目、
+不参与和项目术语的比较；补上英文后自动生效。项目术语的英文不能为空。
 项目术语库与全局术语库之间不要求唯一：原文相同、译法不同的项目术语覆盖全局术语（ADR 0003），
 和全局术语完全相同的项目术语也允许（翻译后会把用到的全局术语复制进项目术语库，ADR 0004）。
 """
@@ -71,15 +74,39 @@ class TermNotFoundError(Exception):
     pass
 
 
+class TermInvalidError(Exception):
+    """术语内容本身不合规（不是和其他术语冲突）。"""
+
+
+PENDING_EN_DIRECTION_MESSAGE = "英文为空（待补英文）时，适用方向只能是“仅中译英”"
+PENDING_EN_PROJECT_MESSAGE = "项目术语的英文不能为空"
+
+
+def is_pending(term) -> bool:
+    """英文为空、待补英文的术语（Term 或 TermDraft）。"""
+    return not (term.en or "").strip()
+
+
+def check_pending_en(draft: TermDraft, project_id: int | None) -> None:
+    if not is_pending(draft):
+        return
+    if project_id is not None:
+        raise TermInvalidError(PENDING_EN_PROJECT_MESSAGE)
+    if draft.applicable_direction is not ApplicableDirection.zh2en:
+        raise TermInvalidError(PENDING_EN_DIRECTION_MESSAGE)
+
+
 def source_keys(draft: TermDraft) -> list[tuple[TranslationDirection, str]]:
-    """草稿占用的 (翻译方向, 原文一侧规范化表述)。"""
+    """草稿占用的 (翻译方向, 原文一侧规范化表述)。原文为空的方向不占用（待补英文的术语）。"""
     en2zh = (TranslationDirection.en2zh, normalize_key(draft.en))
     zh2en = (TranslationDirection.zh2en, normalize_key(draft.zh))
     if draft.applicable_direction is ApplicableDirection.both:
-        return [en2zh, zh2en]
-    if draft.applicable_direction is ApplicableDirection.en2zh:
-        return [en2zh]
-    return [zh2en]
+        keys = [en2zh, zh2en]
+    elif draft.applicable_direction is ApplicableDirection.en2zh:
+        keys = [en2zh]
+    else:
+        keys = [zh2en]
+    return [key for key in keys if key[1]]
 
 
 def unique_keys(draft: TermDraft) -> list[tuple[TranslationDirection, str, TermCategory]]:
@@ -209,8 +236,11 @@ def list_terms(
     page_size: int = 20,
     origin: TermOrigin | None = None,
     category: TermCategory | None = None,
+    pending_en: bool | None = None,
 ) -> tuple[list[Term], int]:
     conditions = [in_termbase(project_id)]
+    if pending_en is not None:
+        conditions.append(Term.en_key == "" if pending_en else Term.en_key != "")
     if origin is not None:
         conditions.append(Term.origin == origin.value)
     if category is not None:
@@ -248,6 +278,7 @@ def get_term(session: Session, project_id: int | None, term_id: int) -> Term:
 
 
 def create_term(session: Session, project_id: int | None, draft: TermDraft) -> Term:
+    check_pending_en(draft, project_id)
     with TERMBASE_WRITE_LOCK:
         _check_one(session, draft, project_id, None)
         term = new_term(draft, project_id)
@@ -257,6 +288,7 @@ def create_term(session: Session, project_id: int | None, draft: TermDraft) -> T
 
 
 def update_term(session: Session, project_id: int | None, term_id: int, draft: TermDraft) -> Term:
+    check_pending_en(draft, project_id)
     with TERMBASE_WRITE_LOCK:
         term = get_term(session, project_id, term_id)
         _check_one(session, draft, project_id, term_id)
@@ -291,6 +323,8 @@ def delete_terms(session: Session, project_id: int | None, ids: Sequence[int]) -
 
 def bulk_insert(session: Session, project_id: int | None, drafts: Sequence[TermDraft]) -> int:
     """整批写入：任何一条冲突（与已有术语、同批之间，或与全局术语完全相同）都不写入，抛 TermConflictError。"""
+    for draft in drafts:
+        check_pending_en(draft, project_id)
     with TERMBASE_WRITE_LOCK:
         conflicts = check_drafts(session, drafts, project_id)
         if conflicts:
@@ -345,16 +379,17 @@ def inconsistent_ids(session: Session, project_id: int | None, terms: Sequence[T
         return set()
     zh_keys = {t.zh_key for t in terms}
     en_keys = {t.en_key for t in terms}
-    nearby = list(session.scalars(
+    nearby = [t for t in session.scalars(
         select(Term).where(in_termbase(project_id), or_(Term.zh_key.in_(zh_keys), Term.en_key.in_(en_keys)))
-    ))
+    ) if not is_pending(t)]
     translations: dict[tuple[TranslationDirection, str], set[tuple[str, str]]] = {}
     for t in nearby:
         for key in source_keys(term_to_draft(t)):
             translations.setdefault(key, set()).add((t.zh_key, t.en_key))
     return {
         t.id for t in terms
-        if any(len(translations.get(key, ())) > 1 for key in source_keys(term_to_draft(t)))
+        if not is_pending(t)
+        and any(len(translations.get(key, ())) > 1 for key in source_keys(term_to_draft(t)))
     }
 
 
@@ -376,7 +411,7 @@ def global_relations(session: Session, project_terms: Sequence[Term]) -> dict[in
     en_keys = {t.en_key for t in project_terms}
     nearby = list(session.scalars(
         select(Term)
-        .where(in_termbase(None), or_(Term.zh_key.in_(zh_keys), Term.en_key.in_(en_keys)))
+        .where(in_termbase(None), Term.en_key != "", or_(Term.zh_key.in_(zh_keys), Term.en_key.in_(en_keys)))
         .order_by(Term.id)
     ))
     occupied: dict[tuple[TranslationDirection, str], list[Term]] = {}

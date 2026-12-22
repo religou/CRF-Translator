@@ -58,6 +58,8 @@ export interface Term {
   applicable_direction: ApplicableDirection
   applicable_direction_label: string
   note: string | null
+  /** 英文为空的全局术语：补上英文之前不参与翻译 */
+  pending_en: boolean
   category: TermCategory
   category_label: string
   /** 同一术语库里原文相同的其他记录（不同分类）译法和它不一样 */
@@ -187,7 +189,12 @@ const termsPath = (projectId: number | null) =>
 
 export async function listTerms(
   projectId: number | null,
-  params: ListParams & { applicable_direction?: ApplicableDirection; origin?: TermOrigin; category?: TermCategory },
+  params: ListParams & {
+    applicable_direction?: ApplicableDirection
+    origin?: TermOrigin
+    category?: TermCategory
+    pending_en?: boolean
+  },
 ): Promise<Page<Term>> {
   return (await http.get(termsPath(projectId), { params })).data
 }

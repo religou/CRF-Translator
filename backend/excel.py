@@ -75,7 +75,7 @@ def _cell_text(value: object) -> str:
     return str(value).strip()
 
 
-def parse_import(data: bytes) -> tuple[list[TermDraft], list[InvalidRow]]:
+def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDraft], list[InvalidRow]]:
     """读取首个工作表：第 1 行为表头，前 4 列依次为 中文/英文/适用方向/备注。
 
     分类按表头“分类”找列（旧模板没有这一列时都按“其他”）；留空按“其他”，填了不认识的分类时这一行无效。其余列忽略。
@@ -106,16 +106,19 @@ def parse_import(data: bytes) -> tuple[list[TermDraft], list[InvalidRow]]:
                 reasons.append("中文为空")
             elif len(zh) > 500:
                 reasons.append("中文超过 500 字")
-            if not en:
+            if not en and not allow_empty_en:
                 reasons.append("英文为空")
             elif len(en) > 500:
                 reasons.append("英文超过 500 字")
-            direction = ApplicableDirection.both
+            # 英文为空（只有全局术语库允许）时适用方向留空按仅中译英，填了别的方向无效
+            direction = ApplicableDirection.both if en else ApplicableDirection.zh2en
             if direction_text:
                 try:
                     direction = ApplicableDirection.from_label(direction_text)
                 except ValueError:
                     reasons.append(f"适用方向无效：{direction_text}")
+            if not en and allow_empty_en and direction is not ApplicableDirection.zh2en:
+                reasons.append("英文为空时，适用方向只能是“仅中译英”")
             if len(note) > 1000:
                 reasons.append("备注超过 1000 字")
             category = TermCategory.other

@@ -39,7 +39,8 @@ def _first_per_source(
     applicable = _applicable(direction)
     rows = []
     for term in _by_category(terms):
-        if term.applicable_direction not in applicable:
+        # 待补英文的全局术语不参与翻译
+        if term.applicable_direction not in applicable or not (term.en or "").strip() or not term.zh.strip():
             continue
         row = _row(term, direction, termbase)
         key = normalize_key(row[0])
