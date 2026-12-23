@@ -43,7 +43,7 @@ class TermOrigin(str, Enum):
 
 _TERM_ORIGIN_LABELS = {
     TermOrigin.global_: "全局",
-    TermOrigin.auto: "自动抽取",
+    TermOrigin.auto: "AI翻译",
     TermOrigin.manual: "人工",
 }
 

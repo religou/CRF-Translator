@@ -184,7 +184,7 @@ def test_origin_filter_bulk_delete_and_edit(client, session):
     auto = client.get(f"{P1}/terms", params={"origin": "auto"}).json()
     assert auto["total"] == 1
     item = auto["items"][0]
-    assert (item["origin_label"], item["source_job_id"], item["source_filename"]) == ("自动抽取", job.id, "crf.pdf")
+    assert (item["origin_label"], item["source_job_id"], item["source_filename"]) == ("AI翻译", job.id, "crf.pdf")
 
     # 只改备注，来源不变；改了译法，来源改为人工、不再关联任务
     resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "访视", "en": "Visit", "applicable_direction": "en2zh", "note": "已看"})

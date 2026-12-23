@@ -28,7 +28,7 @@ export const TERM_CATEGORY_OPTIONS: { value: TermCategory; label: string }[] = [
 
 export const TERM_ORIGIN_OPTIONS: { value: TermOrigin; label: string }[] = [
   { value: 'global', label: '全局' },
-  { value: 'auto', label: '自动抽取' },
+  { value: 'auto', label: 'AI翻译' },
   { value: 'manual', label: '人工' },
 ]
 
