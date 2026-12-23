@@ -14,7 +14,9 @@ router = APIRouter(prefix="/api/projects", tags=["项目"])
 
 def _out(session: Session, project) -> ProjectOut:
     terms = session.scalar(select(func.count()).select_from(Term).where(Term.project_id == project.id)) or 0
-    return ProjectOut.from_project(project, projects.job_count(session, project.id), terms)
+    return ProjectOut.from_project(
+        project, projects.job_count(session, project.id), projects.active_job_count(session, project.id), terms
+    )
 
 
 def _get_or_404(session: Session, project_id: int):
@@ -35,7 +37,7 @@ def list_projects(
     page = max(page, 1)
     page_size = min(max(page_size, 1), 200)
     rows, total = projects.list_projects(session, q, page, page_size)
-    return Page[ProjectOut](items=[ProjectOut.from_project(p, j, t) for p, j, t in rows], total=total)
+    return Page[ProjectOut](items=[ProjectOut.from_project(p, j, a, t) for p, j, a, t in rows], total=total)
 
 
 @router.post("", response_model=ProjectOut, status_code=201)

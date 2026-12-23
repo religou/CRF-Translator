@@ -1,9 +1,11 @@
-"""全局术语库与项目术语库接口：增删改查、批量删除、Excel 模板、导出与导入；项目术语还能移到全局术语库。
+"""全局术语库与项目术语库接口：增删改查、批量删除、Excel 模板、导出与导入；项目术语还能移到全局术语库，
+或按筛选条件删除全部。
 
 两个术语库的接口相同，由 build_router 生成：全局术语库在 /api/terms，
 项目术语库在 /api/projects/{project_id}/terms。
 """
 
+import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
@@ -14,7 +16,9 @@ from backend import excel, projects, termbase
 from backend.db import get_session
 from backend.enums import ApplicableDirection, TermCategory, TermOrigin
 from backend.models import TranslationJob
-from backend.schemas import ConflictOut, DeleteTermsRequest, Page, TermIn, TermOut
+from backend.schemas import ConflictOut, DeleteAllTermsRequest, DeleteTermsRequest, Page, TermIn, TermOut
+
+logger = logging.getLogger(__name__)
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -180,6 +184,25 @@ router = build_router("/api/terms", _global_termbase, "全局术语库", "全局
 project_router = build_router(
     "/api/projects/{project_id}/terms", existing_project_id, "项目术语库", "项目术语库"
 )
+
+
+@project_router.post("/delete-all")
+def delete_all_terms(
+    body: DeleteAllTermsRequest,
+    project_id: int = Depends(existing_project_id),
+    session: Session = Depends(get_session),
+):
+    """删除项目术语库里符合筛选条件的全部术语（不限当前页）。要输入本项目方案编号，条数和确认时看到的一致才删。"""
+    project = projects.get_project(session, project_id)
+    if projects.code_key(body.confirm_code) != project.code_key:
+        raise HTTPException(status_code=422, detail="方案编号不正确，未删除")
+    term_filter = termbase.TermFilter(body.q, body.applicable_direction, body.origin, body.category)
+    try:
+        deleted = termbase.delete_matching(session, project_id, term_filter, body.expected_count)
+    except termbase.TermbaseChangedError as exc:
+        raise HTTPException(status_code=409, detail="术语库已有变化，请刷新后重试") from exc
+    logger.info("项目 %s 按条件删除项目术语 %s 条，筛选条件：%s", project.code, deleted, term_filter)
+    return {"deleted": deleted}
 
 
 @project_router.post("/{term_id}/move-to-global", response_model=list[TermOut])

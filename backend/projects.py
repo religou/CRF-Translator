@@ -3,7 +3,10 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from backend.enums import JobStatus
 from backend.models import Project, Term, TranslationJob, utcnow
+
+ACTIVE_STATUSES = (JobStatus.queued.value, JobStatus.running.value)
 
 
 class ProjectNotFoundError(Exception):
@@ -73,6 +76,14 @@ def job_count(session: Session, project_id: int) -> int:
     ) or 0
 
 
+def active_job_count(session: Session, project_id: int) -> int:
+    """排队中和运行中的翻译任务数。"""
+    return session.scalar(
+        select(func.count()).select_from(TranslationJob)
+        .where(TranslationJob.project_id == project_id, TranslationJob.status.in_(ACTIVE_STATUSES))
+    ) or 0
+
+
 def delete_project(session: Session, project_id: int) -> None:
     """删除没有翻译任务的项目，它的项目术语库一起删除。"""
     project = get_project(session, project_id)
@@ -86,8 +97,8 @@ def delete_project(session: Session, project_id: int) -> None:
 
 def list_projects(
     session: Session, q: str | None = None, page: int = 1, page_size: int = 20
-) -> tuple[list[tuple[Project, int, int]], int]:
-    """返回 ([(项目, 翻译任务数, 项目术语数)], 总数)，按创建时间倒序。"""
+) -> tuple[list[tuple[Project, int, int, int]], int]:
+    """返回 ([(项目, 翻译任务数, 未结束的翻译任务数, 项目术语数)], 总数)，按创建时间倒序。"""
     conditions = []
     if q and q.strip():
         q = q.strip()
@@ -101,12 +112,17 @@ def list_projects(
         select(func.count()).select_from(TranslationJob)
         .where(TranslationJob.project_id == Project.id).scalar_subquery()
     )
+    active = (
+        select(func.count()).select_from(TranslationJob)
+        .where(TranslationJob.project_id == Project.id, TranslationJob.status.in_(ACTIVE_STATUSES))
+        .scalar_subquery()
+    )
     terms = select(func.count()).select_from(Term).where(Term.project_id == Project.id).scalar_subquery()
     stmt = (
-        select(Project, jobs, terms)
+        select(Project, jobs, active, terms)
         .where(*conditions)
         .order_by(Project.created_at.desc(), Project.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
-    return [(p, j or 0, t or 0) for p, j, t in session.execute(stmt)], total
+    return [(p, j or 0, a or 0, t or 0) for p, j, a, t in session.execute(stmt)], total

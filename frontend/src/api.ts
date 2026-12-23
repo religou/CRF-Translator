@@ -83,6 +83,8 @@ export interface Project {
   name_zh: string | null
   name_en: string | null
   job_count: number
+  /** 排队中和运行中的翻译任务数 */
+  active_job_count: number
   term_count: number
   created_at: string
 }
@@ -218,6 +220,21 @@ export async function deleteTerm(projectId: number | null, id: number): Promise<
 
 export async function deleteTerms(projectId: number | null, ids: number[]): Promise<{ deleted: number }> {
   return (await http.post(`${termsPath(projectId)}/delete`, { ids })).data
+}
+
+/** 项目术语库按筛选条件删除全部。expected_count 是确认时看到的条数，和删除时不同就不删。 */
+export async function deleteAllTerms(
+  projectId: number,
+  body: {
+    q?: string
+    applicable_direction?: ApplicableDirection
+    origin?: TermOrigin
+    category?: TermCategory
+    expected_count: number
+    confirm_code: string
+  },
+): Promise<{ deleted: number }> {
+  return (await http.post(`${termsPath(projectId)}/delete-all`, body)).data
 }
 
 /** 原文相同的几条记录（不同分类）一起移动，返回移动的全部记录。 */

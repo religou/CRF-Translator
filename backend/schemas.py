@@ -138,17 +138,20 @@ class ProjectOut(BaseModel):
     name_zh: str | None
     name_en: str | None
     job_count: int
+    # 排队中和运行中的翻译任务数
+    active_job_count: int
     term_count: int
     created_at: datetime
 
     @classmethod
-    def from_project(cls, project: Project, job_count: int, term_count: int) -> "ProjectOut":
+    def from_project(cls, project: Project, job_count: int, active_job_count: int, term_count: int) -> "ProjectOut":
         return cls(
             id=project.id,
             code=project.code,
             name_zh=project.name_zh,
             name_en=project.name_en,
             job_count=job_count,
+            active_job_count=active_job_count,
             term_count=term_count,
             created_at=project.created_at,
         )
@@ -252,3 +255,16 @@ class JobOut(BaseModel):
 
 class DeleteTermsRequest(BaseModel):
     ids: list[int]
+
+
+class DeleteAllTermsRequest(BaseModel):
+    """删除项目术语库里符合筛选条件的全部术语。筛选条件和列表接口相同，取列表当前生效的那些。"""
+
+    q: str | None = None
+    applicable_direction: ApplicableDirection | None = None
+    origin: TermOrigin | None = None
+    category: TermCategory | None = None
+    # 确认框里显示的条数；和删除时符合条件的条数不同就不删
+    expected_count: int = Field(ge=0)
+    # 用户输入的本项目方案编号
+    confirm_code: str = Field(max_length=100)

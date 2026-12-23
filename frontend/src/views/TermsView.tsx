@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import axios from 'axios'
-import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Upload } from 'antd'
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { DownloadOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons'
 import {
@@ -8,11 +8,13 @@ import {
   TERM_CATEGORY_OPTIONS,
   TERM_ORIGIN_OPTIONS,
   createTerm,
+  deleteAllTerms,
   deleteTerm,
   deleteTerms,
   describeConflict,
   errorMessage,
   formatTime,
+  getProject,
   importTerms,
   listTerms,
   moveTermToGlobal,
@@ -20,7 +22,7 @@ import {
   termsTemplateUrl,
   updateTerm,
 } from '../api'
-import type { ApplicableDirection, Conflict, Term, TermCategory, TermInput, TermOrigin } from '../api'
+import type { ApplicableDirection, Conflict, Project, Term, TermCategory, TermInput, TermOrigin } from '../api'
 
 interface TermForm {
   zh: string
@@ -29,6 +31,31 @@ interface TermForm {
   note?: string
   category: TermCategory
 }
+
+/** “删除全部”确认框的内容：打开时列表生效的筛选条件和条数。 */
+interface DeleteAllState {
+  project: Project
+  count: number
+  q?: string
+  applicable_direction?: ApplicableDirection
+  origin?: TermOrigin
+  category?: TermCategory
+}
+
+const labelOf = <T extends string>(options: { value: T; label: string }[], value: T) =>
+  options.find((o) => o.value === value)?.label ?? value
+
+/** 筛选条件写成一句中文，没有筛选条件时为空字符串。 */
+function describeFilters(s: DeleteAllState): string {
+  const parts: string[] = []
+  if (s.q) parts.push(`中文、英文或备注包含“${s.q}”`)
+  if (s.applicable_direction) parts.push(`适用方向为${labelOf(APPLICABLE_DIRECTION_OPTIONS, s.applicable_direction)}`)
+  if (s.category) parts.push(`分类为${labelOf(TERM_CATEGORY_OPTIONS, s.category)}`)
+  if (s.origin) parts.push(`来源为${labelOf(TERM_ORIGIN_OPTIONS, s.origin)}`)
+  return parts.join('，')
+}
+
+const sameCode = (input: string, code: string) => input.trim().toLowerCase() === code.trim().toLowerCase()
 
 const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '', category: 'other' }
 
@@ -186,6 +213,55 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         }
       },
     })
+  }
+
+  // 删除全部：删列表当前生效的筛选条件下的全部术语，不限当前页
+  const [deleteAll, setDeleteAll] = useState<DeleteAllState | null>(null)
+  const [confirmCode, setConfirmCode] = useState('')
+  const [deletingAll, setDeletingAll] = useState(false)
+
+  async function openDeleteAll() {
+    if (projectId == null) return
+    try {
+      const project = await getProject(projectId)
+      setConfirmCode('')
+      setDeleteAll({
+        project,
+        count: total,
+        q: query || undefined,
+        applicable_direction: directionFilter,
+        origin: originFilter,
+        category: categoryFilter,
+      })
+    } catch (err) {
+      message.error(errorMessage(err))
+    }
+  }
+
+  async function reloadFromFirstPage() {
+    if (page === 1) await load()
+    else setPage(1)
+  }
+
+  async function confirmDeleteAll() {
+    if (projectId == null || !deleteAll) return
+    const { project, count, ...filters } = deleteAll
+    setDeletingAll(true)
+    try {
+      const result = await deleteAllTerms(projectId, { ...filters, expected_count: count, confirm_code: confirmCode })
+      message.success(`已删除 ${result.deleted} 条术语`)
+      setDeleteAll(null)
+      await reloadFromFirstPage()
+    } catch (err) {
+      message.error(errorMessage(err))
+      // 条数有变化：关掉确认框并刷新列表，用户看到新的条数后再决定
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setDeleteAll(null)
+        await load()
+      }
+    } finally {
+      setDeletingAll(false)
+    }
   }
 
   function onMoveToGlobal(term: Term) {
@@ -397,6 +473,11 @@ export default function TermsView({ projectId }: { projectId?: number }) {
             删除所选
           </Button>
         )}
+        {isProject && (
+          <Button danger disabled={total === 0} onClick={openDeleteAll}>
+            删除全部
+          </Button>
+        )}
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           新增术语
         </Button>
@@ -486,6 +567,51 @@ export default function TermsView({ projectId }: { projectId?: number }) {
               <div key={i}>{describeConflict(c)}</div>
             ))}
           />
+        )}
+      </Modal>
+
+      <Modal
+        title="删除全部"
+        open={deleteAll != null}
+        width={560}
+        okText="删除"
+        cancelText="取消"
+        okButtonProps={{ danger: true, disabled: !deleteAll || !sameCode(confirmCode, deleteAll.project.code) }}
+        confirmLoading={deletingAll}
+        onOk={confirmDeleteAll}
+        onCancel={() => setDeleteAll(null)}
+        destroyOnHidden
+      >
+        {deleteAll && (
+          <Space orientation="vertical" size={12} style={{ width: '100%' }}>
+            <div>
+              {describeFilters(deleteAll)
+                ? `将删除符合以下条件的 ${deleteAll.count} 条术语：${describeFilters(deleteAll)}。`
+                : `将删除本项目术语库的全部 ${deleteAll.count} 条术语。`}
+            </div>
+            <Alert
+              type="warning"
+              title={
+                <span>
+                  删除后无法恢复，建议先<a href={termsExportUrl(scope)}>导出项目术语库</a>。
+                </span>
+              }
+            />
+            {deleteAll.project.active_job_count > 0 && (
+              <div>本项目有 {deleteAll.project.active_job_count} 个翻译任务尚未结束，它们成功后会再补入术语。</div>
+            )}
+            <div>
+              请输入方案编号 <Typography.Text code>{deleteAll.project.code}</Typography.Text> 确认：
+            </div>
+            <Input
+              value={confirmCode}
+              placeholder={deleteAll.project.code}
+              onChange={(e) => setConfirmCode(e.target.value)}
+              onPressEnter={() => {
+                if (sameCode(confirmCode, deleteAll.project.code) && !deletingAll) confirmDeleteAll()
+              }}
+            />
+          </Space>
         )}
       </Modal>
 

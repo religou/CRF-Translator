@@ -19,7 +19,7 @@ import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.enums import ApplicableDirection, TermCategory, TermOrigin, TranslationDirection
@@ -76,6 +76,15 @@ class TermNotFoundError(Exception):
 
 class TermInvalidError(Exception):
     """术语内容本身不合规（不是和其他术语冲突）。"""
+
+
+class TermbaseChangedError(Exception):
+    """按筛选条件删除时，符合条件的条数和确认时看到的不同。"""
+
+    def __init__(self, expected: int, actual: int):
+        super().__init__(f"符合条件的术语从 {expected} 条变成了 {actual} 条")
+        self.expected = expected
+        self.actual = actual
 
 
 PENDING_EN_DIRECTION_MESSAGE = "英文为空（待补英文）时，适用方向只能是“仅中译英”"
@@ -227,6 +236,35 @@ def new_term(
 CATEGORY_ORDER = case({c.value: c.rank for c in TermCategory}, value=Term.category, else_=len(TermCategory))
 
 
+@dataclass(frozen=True)
+class TermFilter:
+    """术语列表的筛选条件；列表、按条件删除共用，保证删的就是列表里显示的那些。"""
+
+    q: str | None = None
+    applicable_direction: ApplicableDirection | None = None
+    origin: TermOrigin | None = None
+    category: TermCategory | None = None
+    pending_en: bool | None = None
+
+    def conditions(self, project_id: int | None) -> list:
+        conditions = [in_termbase(project_id)]
+        if self.pending_en is not None:
+            conditions.append(Term.en_key == "" if self.pending_en else Term.en_key != "")
+        if self.origin is not None:
+            conditions.append(Term.origin == self.origin.value)
+        if self.category is not None:
+            conditions.append(Term.category == self.category.value)
+        if self.q and self.q.strip():
+            q = self.q.strip()
+            conditions.append(
+                or_(Term.zh.contains(q, autoescape=True), Term.en.contains(q, autoescape=True),
+                    Term.note.contains(q, autoescape=True))
+            )
+        if self.applicable_direction is not None:
+            conditions.append(Term.applicable_direction == self.applicable_direction.value)
+        return conditions
+
+
 def list_terms(
     session: Session,
     project_id: int | None,
@@ -238,22 +276,7 @@ def list_terms(
     category: TermCategory | None = None,
     pending_en: bool | None = None,
 ) -> tuple[list[Term], int]:
-    conditions = [in_termbase(project_id)]
-    if pending_en is not None:
-        conditions.append(Term.en_key == "" if pending_en else Term.en_key != "")
-    if origin is not None:
-        conditions.append(Term.origin == origin.value)
-    if category is not None:
-        conditions.append(Term.category == category.value)
-    if q and q.strip():
-        q = q.strip()
-        conditions.append(
-            or_(Term.zh.contains(q, autoescape=True), Term.en.contains(q, autoescape=True),
-                Term.note.contains(q, autoescape=True))
-        )
-    if applicable_direction is not None:
-        conditions.append(Term.applicable_direction == applicable_direction.value)
-
+    conditions = TermFilter(q, applicable_direction, origin, category, pending_en).conditions(project_id)
     total = session.scalar(select(func.count()).select_from(Term).where(*conditions)) or 0
     stmt = (
         select(Term)
@@ -319,6 +342,24 @@ def delete_terms(session: Session, project_id: int | None, ids: Sequence[int]) -
             session.delete(term)
         session.commit()
         return len(terms)
+
+
+def delete_matching(session: Session, project_id: int | None, term_filter: TermFilter, expected: int) -> int:
+    """删除术语库里符合筛选条件的全部术语，返回删除条数。
+
+    expected 是确认时看到的条数；和现在符合条件的条数不同时（比如翻译任务刚补入了术语）一条都不删，
+    抛 TermbaseChangedError。
+    """
+    conditions = term_filter.conditions(project_id)
+    with TERMBASE_WRITE_LOCK:
+        actual = session.scalar(select(func.count()).select_from(Term).where(*conditions)) or 0
+        if actual != expected:
+            raise TermbaseChangedError(expected, actual)
+        deleted = session.execute(
+            delete(Term).where(*conditions).execution_options(synchronize_session=False)
+        ).rowcount
+        session.commit()
+        return deleted
 
 
 def bulk_insert(session: Session, project_id: int | None, drafts: Sequence[TermDraft]) -> int:
