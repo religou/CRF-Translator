@@ -144,6 +144,13 @@ export default function JobsView({ projectId }: { projectId: number }) {
             </div>
           )
         if (job.status === 'failed') return <Typography.Text type="danger">失败（{job.error_message}）</Typography.Text>
+        if (job.cover_title_notice)
+          return (
+            <div>
+              <div>{job.status_label}</div>
+              <Typography.Text type="secondary">{job.cover_title_notice}</Typography.Text>
+            </div>
+          )
         return job.status_label
       },
     },

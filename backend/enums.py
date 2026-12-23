@@ -101,6 +101,31 @@ class TranslationDirection(str, Enum):
         return "zh" if self is TranslationDirection.en2zh else "en"
 
 
+class CoverTitleIssue(str, Enum):
+    """封面标题没有按研究名称翻译的原因（ADR 0006）。"""
+
+    missing_zh = "missing_zh"
+    missing_en = "missing_en"
+    missing_both = "missing_both"
+    # 源语言研究名称和封面标题对不上
+    mismatch = "mismatch"
+
+    def notice(self, direction: TranslationDirection) -> str:
+        if self is CoverTitleIssue.mismatch:
+            language = "英文" if direction is TranslationDirection.en2zh else "中文"
+            reason = f"{language}研究名称与封面标题不一致"
+        else:
+            reason = _MISSING_NAME_REASONS[self]
+        return f"封面标题未按研究名称翻译：{reason}"
+
+
+_MISSING_NAME_REASONS = {
+    CoverTitleIssue.missing_zh: "未填写中文研究名称",
+    CoverTitleIssue.missing_en: "未填写英文研究名称",
+    CoverTitleIssue.missing_both: "未填写中文和英文研究名称",
+}
+
+
 class JobStatus(str, Enum):
     """翻译任务状态。"""
 

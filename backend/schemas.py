@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from backend.enums import ApplicableDirection, JobStatus, TermCategory, TermOrigin, TranslationDirection
+from backend.enums import ApplicableDirection, CoverTitleIssue, JobStatus, TermCategory, TermOrigin, TranslationDirection
 from backend.models import Project, Term, TranslationJob
 from backend.termbase import Conflict, GlobalRelation, TermDraft, is_pending
 from backend.translation import stage_label
@@ -119,7 +119,9 @@ class TermOut(BaseModel):
 
 class ProjectIn(BaseModel):
     code: str = Field(max_length=100)
-    name: str | None = Field(default=None, max_length=255)
+    # 研究名称（ADR 0006），都可以不填
+    name_zh: str | None = Field(default=None, max_length=500)
+    name_en: str | None = Field(default=None, max_length=500)
 
     @field_validator("code")
     @classmethod
@@ -133,7 +135,8 @@ class ProjectIn(BaseModel):
 class ProjectOut(BaseModel):
     id: int
     code: str
-    name: str | None
+    name_zh: str | None
+    name_en: str | None
     job_count: int
     term_count: int
     created_at: datetime
@@ -143,7 +146,8 @@ class ProjectOut(BaseModel):
         return cls(
             id=project.id,
             code=project.code,
-            name=project.name,
+            name_zh=project.name_zh,
+            name_en=project.name_en,
             job_count=job_count,
             term_count=term_count,
             created_at=project.created_at,
@@ -211,11 +215,16 @@ class JobOut(BaseModel):
     has_mono_pdf: bool
     has_snapshot: bool
     files_purged: bool
+    # 翻译成功、但封面标题没有按研究名称翻译时的提示（ADR 0006）
+    cover_title_notice: str | None = None
 
     @classmethod
     def from_job(cls, job: TranslationJob, queue_position: int | None) -> "JobOut":
         direction = TranslationDirection(job.direction)
         status = JobStatus(job.status)
+        notice = None
+        if status is JobStatus.succeeded and job.cover_title_issue:
+            notice = CoverTitleIssue(job.cover_title_issue).notice(direction)
         return cls(
             id=job.id,
             project_id=job.project_id,
@@ -237,6 +246,7 @@ class JobOut(BaseModel):
             has_mono_pdf=job.mono_pdf_path is not None and job.files_purged_at is None,
             has_snapshot=job.snapshot_path is not None,
             files_purged=job.files_purged_at is not None,
+            cover_title_notice=notice,
         )
 
 

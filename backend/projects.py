@@ -40,27 +40,29 @@ def _check_code(session: Session, code: str, exclude_id: int | None) -> None:
         raise ProjectCodeTakenError(other)
 
 
-def _apply(project: Project, code: str, name: str | None) -> None:
+def _apply(project: Project, code: str, name_zh: str | None, name_en: str | None) -> None:
     project.code = code.strip()
     project.code_key = code_key(code)
-    name = (name or "").strip()
-    project.name = name or None
+    project.name_zh = (name_zh or "").strip() or None
+    project.name_en = (name_en or "").strip() or None
     project.updated_at = utcnow()
 
 
-def create_project(session: Session, code: str, name: str | None) -> Project:
+def create_project(session: Session, code: str, name_zh: str | None, name_en: str | None) -> Project:
     _check_code(session, code, None)
     project = Project(created_at=utcnow())
-    _apply(project, code, name)
+    _apply(project, code, name_zh, name_en)
     session.add(project)
     session.commit()
     return project
 
 
-def update_project(session: Session, project_id: int, code: str, name: str | None) -> Project:
+def update_project(
+    session: Session, project_id: int, code: str, name_zh: str | None, name_en: str | None
+) -> Project:
     project = get_project(session, project_id)
     _check_code(session, code, project_id)
-    _apply(project, code, name)
+    _apply(project, code, name_zh, name_en)
     session.commit()
     return project
 
@@ -89,7 +91,11 @@ def list_projects(
     conditions = []
     if q and q.strip():
         q = q.strip()
-        conditions.append(or_(Project.code.contains(q, autoescape=True), Project.name.contains(q, autoescape=True)))
+        conditions.append(or_(
+            Project.code.contains(q, autoescape=True),
+            Project.name_zh.contains(q, autoescape=True),
+            Project.name_en.contains(q, autoescape=True),
+        ))
     total = session.scalar(select(func.count()).select_from(Project).where(*conditions)) or 0
     jobs = (
         select(func.count()).select_from(TranslationJob)

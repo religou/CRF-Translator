@@ -35,26 +35,31 @@ def xlsx(rows) -> bytes:
 # ---------- 项目 ----------
 
 def test_create_list_update_project(client):
-    resp = client.post("/api/projects", json={"code": " SHR-1316-301 ", "name": "一项 III 期研究"})
+    resp = client.post("/api/projects", json={
+        "code": " SHR-1316-301 ", "name_zh": " 一项 III 期研究 ", "name_en": "A Phase III Study",
+    })
     assert resp.status_code == 201
     created = resp.json()
-    assert (created["code"], created["name"], created["job_count"], created["term_count"]) == (
-        "SHR-1316-301", "一项 III 期研究", 0, 0)
+    assert (created["code"], created["name_zh"], created["name_en"], created["job_count"], created["term_count"]) == (
+        "SHR-1316-301", "一项 III 期研究", "A Phase III Study", 0, 0)
 
     # 方案编号不区分大小写，全系统唯一
     resp = client.post("/api/projects", json={"code": "shr-1316-301"})
     assert resp.status_code == 409
     assert resp.json()["detail"] == "方案编号已被项目 SHR-1316-301 使用"
     assert client.post("/api/projects", json={"code": "  "}).status_code == 422
+    assert client.post("/api/projects", json={"code": "SHR-LONG", "name_en": "x" * 501}).status_code == 422
 
     page = client.get("/api/projects").json()
     assert page["total"] == 2
     assert [p["code"] for p in page["items"]] == ["SHR-1316-301", "SHR-TEST-001"]
-    assert client.get("/api/projects", params={"q": "III"}).json()["total"] == 1
+    # 方案编号、中文和英文研究名称都参与搜索
+    assert client.get("/api/projects", params={"q": "III 期"}).json()["total"] == 1
+    assert client.get("/api/projects", params={"q": "Phase III"}).json()["total"] == 1
 
-    resp = client.put(f"/api/projects/{created['id']}", json={"code": "SHR-1316-302", "name": ""})
+    resp = client.put(f"/api/projects/{created['id']}", json={"code": "SHR-1316-302", "name_zh": "", "name_en": " "})
     assert resp.status_code == 200
-    assert (resp.json()["code"], resp.json()["name"]) == ("SHR-1316-302", None)
+    assert (resp.json()["code"], resp.json()["name_zh"], resp.json()["name_en"]) == ("SHR-1316-302", None, None)
     assert client.put(f"/api/projects/{created['id']}", json={"code": "SHR-TEST-001"}).status_code == 409
     assert client.get("/api/projects/999").status_code == 404
 

@@ -6,7 +6,8 @@
 2. 自动抽取术语：BabelDOC 输出的自动抽取术语表，适用方向定为任务的翻译方向。
 先写第 1 类再写第 2 类，所以原文相同时以翻译实际用到的全局译法为准。
 每条术语按它在原文里出现的位置分类，出现在几种位置就写几条记录（term_category.py，ADR 0005）；
-原文里找不到时写一条“其他”。项目术语库里已有这个原文（任何分类）时，新分类的记录沿用已有的译法，
+原文里找不到时写一条“其他”。只出现在封面标题里的术语不写入，出现在封面标题和别处的术语只按别处的位置分类，
+封面标题按研究名称翻译（ADR 0006）。项目术语库里已有这个原文（任何分类）时，新分类的记录沿用已有的译法，
 因为这份文档翻译时用的就是它。同一分类下只要有一个方向和已有术语冲突就整条跳过，不拆开写入。
 """
 
@@ -49,10 +50,17 @@ def _pair(direction: TranslationDirection, source: str, target: str) -> tuple[st
     return (target, source) if direction is TranslationDirection.en2zh else (source, target)
 
 
+def placed_categories(source: str, lines: list[Line]) -> list[TermCategory] | None:
+    """原文要写成哪几个分类：出现位置的分类，去掉封面标题；原文里找不到时为空列表，只出现在封面标题里时为 None。"""
+    found = categories_for(source, lines)
+    placed = [c for c in found if c is not TermCategory.cover]
+    return None if found and not placed else placed
+
+
 def used_global_drafts(
     session: Session, snapshot_csv: Path, direction: TranslationDirection, lines: list[Line]
 ) -> list[TermDraft]:
-    """术语快照里来自全局术语库、原文在文档里出现过的术语。
+    """术语快照里来自全局术语库、原文在文档里封面标题以外的地方出现过的术语。
 
     用全局术语库里对应的那条（中文、英文都相同）取适用方向；任务运行期间那条被改掉或删掉时，
     按快照里的译法写入，适用方向取任务的翻译方向。
@@ -63,7 +71,7 @@ def used_global_drafts(
         # 旧快照没有 termbase 列，其中的术语都来自全局术语库
         if not source or not target or row.get("termbase", GLOBAL) != GLOBAL:
             continue
-        if not categories_for(source, lines):
+        if not placed_categories(source, lines):
             continue
         zh, en = _pair(direction, source, target)
         term = session.scalar(
@@ -111,11 +119,14 @@ def fill_project_termbase(
     source_pdf: Path,
     snapshot_csv: Path | None,
     auto_terms_csv: Path | None,
+    lines: list[Line] | None = None,
 ) -> FillResult:
+    """lines：原文 PDF 每一行文字及其分类（classify_lines），不传时按 source_pdf 现算。"""
     direction = TranslationDirection(job.direction)
-    project = session.get(Project, job.project_id)
-    marks = (project.code,) if project is not None else ()
-    lines = classify_lines(source_pdf, marks) if source_pdf.is_file() else []
+    if lines is None:
+        project = session.get(Project, job.project_id)
+        marks = (project.code,) if project is not None else ()
+        lines = classify_lines(source_pdf, marks) if source_pdf.is_file() else []
     with TERMBASE_WRITE_LOCK:
         global_drafts = (
             used_global_drafts(session, snapshot_csv, direction, lines)
@@ -139,7 +150,10 @@ def fill_project_termbase(
                 known = by_source.get(key)
                 if known is not None:
                     draft = replace(draft, zh=known.zh, en=known.en, applicable_direction=known.applicable_direction)
-                for category in categories_for(_source(draft, direction), lines) or [TermCategory.other]:
+                categories = placed_categories(_source(draft, direction), lines)
+                if categories is None:
+                    continue
+                for category in categories or [TermCategory.other]:
                     candidate = replace(draft, category=category, ref=None)
                     if find_conflicts([candidate], existing):
                         continue

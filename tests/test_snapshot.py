@@ -69,3 +69,13 @@ def test_empty_termbase_writes_header_only(tmp_path):
     path = tmp_path / "sub" / "snap.csv"
     write_snapshot_csv(path, snapshot_rows([], [], TranslationDirection.en2zh))
     assert read_csv(path) == [["source", "target", "tgt_lng", "termbase"]]
+
+
+def test_study_name_comes_first_and_overrides_same_source():
+    project = [term(10, "研究（项目）", "a study", "both", project_id=1), term(11, "访视", "Visit", "both", project_id=1)]
+    glob = [term(1, "研究（全局）", "A  Study", "both"), term(2, "受试者编号", "Subject ID", "both")]
+    assert snapshot_rows(glob, project, TranslationDirection.en2zh, ("A Study", "一项研究")) == [
+        ("A Study", "一项研究", "zh", "study_name"),
+        ("Visit", "访视", "zh", "project"),
+        ("Subject ID", "受试者编号", "zh", "global"),
+    ]

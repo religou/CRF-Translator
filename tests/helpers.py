@@ -12,7 +12,7 @@ def ensure_project(session, code: str = DEFAULT_PROJECT_CODE) -> int:
     project = session.scalar(select(Project).where(Project.code_key == code.lower()))
     if project is None:
         now = utcnow()
-        project = Project(code=code, code_key=code.lower(), name=None, created_at=now, updated_at=now)
+        project = Project(code=code, code_key=code.lower(), created_at=now, updated_at=now)
         session.add(project)
         session.commit()
     return project.id

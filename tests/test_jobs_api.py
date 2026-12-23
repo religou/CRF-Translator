@@ -179,6 +179,44 @@ def test_snapshot_merges_project_termbase(client, pdf_bytes):
     ]
 
 
+@pytest.fixture
+def cover_pdf_bytes():
+    """封面标题排成两行。"""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "A Phase III Study of X", fontsize=27)
+    page.insert_text((90, 140), "in Patients with Y", fontsize=27)
+    page.insert_text((72, 300), "Subject ID: ____", fontsize=10)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_cover_title_translated_by_study_name(client, cover_pdf_bytes):
+    names = {"code": "SHR-TEST-001", "name_zh": "一项 X 治疗 Y 患者的 III 期研究", "name_en": "a phase iii study of x in patients with y"}
+    client.put("/api/projects/1", json=names)
+    client.post("/api/projects/1/terms", json={"zh": "研究", "en": "Study"})
+    job = wait_status(client, upload(client, cover_pdf_bytes).json()["id"], "succeeded")
+    assert job["cover_title_notice"] is None
+    snapshot = client.get(f"/api/jobs/{job['id']}/snapshot").content.decode("utf-8-sig").splitlines()
+    assert snapshot[:3] == [
+        "source,target,tgt_lng,termbase",
+        "a phase iii study of x in patients with y,一项 X 治疗 Y 患者的 III 期研究,zh,study_name",
+        "Study,研究,zh,project",
+    ]
+    # 中译英时原文是中文研究名称，和英文封面对不上
+    job = wait_status(client, upload(client, cover_pdf_bytes, direction="zh2en").json()["id"], "succeeded")
+    assert job["cover_title_notice"] == "封面标题未按研究名称翻译：中文研究名称与封面标题不一致"
+
+    client.put("/api/projects/1", json={"code": "SHR-TEST-001", "name_zh": names["name_zh"]})
+    created = upload(client, cover_pdf_bytes).json()
+    assert created["cover_title_notice"] is None    # 只在任务成功后提示
+    job = wait_status(client, created["id"], "succeeded")
+    assert job["cover_title_notice"] == "封面标题未按研究名称翻译：未填写英文研究名称"
+    snapshot = client.get(f"/api/jobs/{job['id']}/snapshot").content.decode("utf-8-sig").splitlines()
+    assert "study_name" not in "\n".join(snapshot)
+
+
 def test_jobs_are_listed_per_project(client, pdf_bytes):
     other = client.post("/api/projects", json={"code": "SHR-OTHER"}).json()["id"]
     upload(client, pdf_bytes, filename="mine.pdf")

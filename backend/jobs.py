@@ -20,6 +20,8 @@ from backend.enums import JobStatus, TranslationDirection
 from backend.models import Project, TranslationJob, utcnow
 from backend.project_termbase import fill_project_termbase
 from backend.snapshot import snapshot_rows, write_snapshot_csv
+from backend.study_name import cover_title_issue, study_name_pair
+from backend.term_category import cover_title
 from backend.termbase import all_terms
 from backend.translation import TranslateRequest, describe_error
 
@@ -292,15 +294,28 @@ class JobRunner:
             session.commit()
 
     def _write_snapshot(self, job: TranslationJob) -> Path | None:
-        """合并全局术语库与项目术语库生成术语快照并写 snapshot_path；该方向没有生效术语时返回 None（不传术语表）。"""
+        """按研究名称、项目术语库、全局术语库生成术语快照并写 snapshot_path；该方向没有生效术语时返回 None（不传术语表）。"""
         direction = TranslationDirection(job.direction)
         with self._session_factory() as session:
-            rows = snapshot_rows(all_terms(session, None), all_terms(session, job.project_id), direction)
+            study_name = study_name_pair(session.get(Project, job.project_id), direction)
+            rows = snapshot_rows(
+                all_terms(session, None), all_terms(session, job.project_id), direction, study_name
+            )
         relative = f"snapshots/job-{job.id}.csv"
         path = self._settings.data_dir / relative
         write_snapshot_csv(path, rows)
         self._update(job.id, snapshot_path=relative)
         return path if rows else None
+
+    def _check_cover_title(self, job: TranslationJob, page_mark_texts: tuple[str, ...]) -> None:
+        """和术语快照同时判断封面标题会不会按研究名称翻译，不会时记下原因（ADR 0006）。"""
+        pdf = source_pdf_path(self._settings, job.id)
+        title = cover_title(pdf, page_mark_texts) if pdf.is_file() else None
+        with self._session_factory() as session:
+            issue = cover_title_issue(
+                session.get(Project, job.project_id), TranslationDirection(job.direction), title
+            )
+        self._update(job.id, cover_title_issue=issue.value if issue else None)
 
     def _project_code(self, job: TranslationJob) -> str:
         with self._session_factory() as session:
@@ -313,6 +328,12 @@ class JobRunner:
         try:
             glossary_csv = await asyncio.to_thread(self._write_snapshot, job)
             project_code = await asyncio.to_thread(self._project_code, job)
+            page_mark_texts = (project_code,) if project_code else ()
+            try:
+                await asyncio.to_thread(self._check_cover_title, job, page_mark_texts)
+            except Exception:
+                # 只影响任务列表里的提示，不影响翻译
+                logger.exception("翻译任务 %s 检查封面标题失败", job_id)
             req = TranslateRequest(
                 input_pdf=source_pdf_path(self._settings, job_id),
                 output_dir=job_dir(self._settings, job_id),
@@ -320,7 +341,7 @@ class JobRunner:
                 glossary_csv=glossary_csv,
                 translate_table_text=job.translate_table_text,
                 auto_extract_terms=job.auto_extract_terms,
-                page_mark_texts=(project_code,) if project_code else (),
+                page_mark_texts=page_mark_texts,
             )
             result = None
             last_write = 0.0

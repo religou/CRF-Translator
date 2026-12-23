@@ -8,7 +8,8 @@ import type { Project } from '../api'
 
 interface ProjectForm {
   code: string
-  name?: string
+  name_zh?: string
+  name_en?: string
 }
 
 /** 项目表单弹窗：新建或编辑项目。保存成功后调用 onSaved。 */
@@ -28,7 +29,8 @@ export function ProjectDialog({
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (open) form.setFieldsValue({ code: project?.code ?? '', name: project?.name ?? '' })
+    if (open)
+      form.setFieldsValue({ code: project?.code ?? '', name_zh: project?.name_zh ?? '', name_en: project?.name_en ?? '' })
   }, [open, project, form])
 
   async function save() {
@@ -38,7 +40,11 @@ export function ProjectDialog({
     } catch {
       return
     }
-    const body = { code: values.code.trim(), name: values.name?.trim() || null }
+    const body = {
+      code: values.code.trim(),
+      name_zh: values.name_zh?.trim() || null,
+      name_en: values.name_en?.trim() || null,
+    }
     setSaving(true)
     try {
       const saved = project ? await updateProject(project.id, body) : await createProject(body)
@@ -55,7 +61,7 @@ export function ProjectDialog({
     <Modal
       title={project ? '编辑项目' : '新建项目'}
       open={open}
-      width={520}
+      width={640}
       okText="保存"
       cancelText="取消"
       confirmLoading={saving}
@@ -63,7 +69,7 @@ export function ProjectDialog({
       onCancel={onClose}
       forceRender
     >
-      <Form form={form} labelCol={{ flex: '90px' }}>
+      <Form form={form} labelCol={{ flex: '110px' }}>
         <Form.Item
           label="方案编号"
           name="code"
@@ -72,8 +78,15 @@ export function ProjectDialog({
         >
           <Input maxLength={100} />
         </Form.Item>
-        <Form.Item label="研究名称" name="name">
-          <Input maxLength={255} />
+        <Form.Item label="中文研究名称" name="name_zh">
+          <Input.TextArea maxLength={500} autoSize={{ minRows: 1, maxRows: 4 }} />
+        </Form.Item>
+        <Form.Item
+          label="英文研究名称"
+          name="name_en"
+          extra="两种研究名称都填写后，文档封面标题和源语言研究名称相同（不区分大小写、忽略空白）时，整段译成另一种研究名称。请按 CRF 封面上的写法填写。"
+        >
+          <Input.TextArea maxLength={500} autoSize={{ minRows: 1, maxRows: 4 }} />
         </Form.Item>
       </Form>
     </Modal>
@@ -139,7 +152,8 @@ export default function ProjectsView() {
       title: '方案编号',
       render: (_, project) => <Link to={`/projects/${project.id}`}>{project.code}</Link>,
     },
-    { title: '研究名称', dataIndex: 'name' },
+    { title: '中文研究名称', dataIndex: 'name_zh', ellipsis: true },
+    { title: '英文研究名称', dataIndex: 'name_en', ellipsis: true },
     { title: '翻译任务', dataIndex: 'job_count', width: 100 },
     { title: '项目术语', dataIndex: 'term_count', width: 100 },
     { title: '创建时间', width: 180, render: (_, project) => formatTime(project.created_at) },

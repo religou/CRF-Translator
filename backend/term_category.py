@@ -6,13 +6,16 @@
 比如 “Albumin(A” 和 “LB)” 合成 “Albumin(A LB)”。
 
 一行文字的分类，按下面的顺序判断：
-1. 封面标题：第 1 页上字号最大的文字。
+1. 封面标题：第 1 页上字号最大、且不落在非白色底色块上的文字。第 1 页字号最大的是表单名称（单页表单）时就没有封面标题。
 2. 表单名称：落在横跨表格宽度的非白色底色块上（表单和小节标题条）。
 3. 变量名称：落在只占一格的非白色底色块上（日志表的列标题）。
 4. 选项：以选项符号（○ ◻ □ ● 等）开头；或者和本页某个选项行左对齐，是折到下一行的选项文字。
 5. 变量名称：在表格里，且是所在行（上下有重叠的几行）里最左边的非数字文字。
 6. 其他：其余的行，包括表格外的页眉页脚。
 规则只看底色是否为白色、色块宽度相对表格宽度、对齐关系，不写死颜色和坐标，换一个 CRF 模板也适用。
+
+封面标题的几行按阅读顺序合成一整段，也作为一行参与匹配，跨行的术语也能找到。系统不会把术语归入"封面标题"
+分类：只出现在封面标题里的术语不写进项目术语库（ADR 0006），见 project_termbase.py。
 
 页面标记（表格上方或下方的版本号、页码和页眉上的项目方案编号）不参与匹配，和 BabelDOC fork 的
 keep_page_marks 判断一致。
@@ -109,13 +112,13 @@ def _classify_page(page, page_index: int, raw: list[_RawLine]) -> list[TermCateg
 
 
 def _classify_line(line, raw, table, fills, table_width, cover_size, option_x) -> TermCategory:
-    if cover_size is not None and line.size >= cover_size - COVER_SIZE_TOLERANCE:
+    fill = next((rect for rect in fills if _inside(line.center, rect)), None)
+    if cover_size is not None and fill is None and line.size >= cover_size - COVER_SIZE_TOLERANCE:
         return TermCategory.cover
-    for rect in fills:
-        if _inside(line.center, rect):
-            if table_width and rect.width >= WIDE_BAND_RATIO * table_width:
-                return TermCategory.form
-            return TermCategory.variable
+    if fill is not None:
+        if table_width and fill.width >= WIDE_BAND_RATIO * table_width:
+            return TermCategory.form
+        return TermCategory.variable
     if _is_option(line) or any(abs(line.x0 - x) <= ALIGN_TOLERANCE for x in option_x):
         return TermCategory.option
     if table is None or not _inside(line.center, table):
@@ -148,6 +151,30 @@ def _page_marks(page, raw: list[_RawLine], texts: set[str]) -> list[bool]:
     return flags
 
 
+def _page_lines(page, page_index: int, texts: set[str]) -> tuple[list[_RawLine], list[TermCategory]]:
+    """一页上除页面标记以外的每一行文字及其分类。"""
+    raw = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            text = "".join(span["text"] for span in line["spans"])
+            if not text.strip():
+                continue
+            x0, y0, x1, y1 = line["bbox"]
+            size = max(span["size"] for span in line["spans"])
+            raw.append(_RawLine(text, x0, y0, x1, y1, size))
+    marks = _page_marks(page, raw, texts)
+    raw = [line for line, mark in zip(raw, marks) if not mark]
+    return raw, _classify_page(page, page_index, raw)
+
+
+def _join_cover(raw: list[_RawLine], categories: list[TermCategory]) -> tuple[str | None, int]:
+    """(封面标题的几行按阅读顺序合成的一整段, 行数)；没有封面标题时为 (None, 0)。"""
+    cover = sorted((line for line, c in zip(raw, categories) if c is TermCategory.cover), key=lambda r: (r.y0, r.x0))
+    if not cover:
+        return None, 0
+    return " ".join(line.text.strip() for line in cover), len(cover)
+
+
 def classify_lines(pdf_path: Path, page_mark_texts: tuple[str, ...] = ()) -> list[Line]:
     """PDF 里每一行文字及其分类，不含页面标记。page_mark_texts：页眉上算作页面标记的文字（项目方案编号）。"""
     texts = {compact(t) for t in page_mark_texts if t.strip()}
@@ -156,22 +183,26 @@ def classify_lines(pdf_path: Path, page_mark_texts: tuple[str, ...] = ()) -> lis
     lines: list[Line] = []
     with pymupdf.open(pdf_path) as doc:
         for index, page in enumerate(doc):
-            raw = []
-            for block in page.get_text("dict")["blocks"]:
-                for line in block.get("lines", []):
-                    text = "".join(span["text"] for span in line["spans"])
-                    if not text.strip():
-                        continue
-                    x0, y0, x1, y1 = line["bbox"]
-                    size = max(span["size"] for span in line["spans"])
-                    raw.append(_RawLine(text, x0, y0, x1, y1, size))
-            marks = _page_marks(page, raw, texts)
-            raw = [line for line, mark in zip(raw, marks) if not mark]
-            categories = _classify_page(page, index, raw)
+            raw, categories = _page_lines(page, index, texts)
             for line, category in zip(raw, categories):
                 lines.append(Line(index + 1, line.text, compact(line.text), category, _normalize(line.text)))
             lines += _wrapped_cells(index + 1, raw, categories)
+            title, count = _join_cover(raw, categories)
+            if count > 1:
+                # 按整词匹配（merged 为假）：合成时行与行之间补了空格，跨行的术语照样能按整词找到
+                lines.append(Line(index + 1, title, compact(title), TermCategory.cover, _normalize(title)))
     return lines
+
+
+def cover_title(pdf_path: Path, page_mark_texts: tuple[str, ...] = ()) -> str | None:
+    """文档的封面标题：第 1 页上封面标题的几行合成的一整段，行与行之间补一个空格；没有时为 None。"""
+    texts = {compact(t) for t in page_mark_texts if t.strip()}
+    import pymupdf
+
+    with pymupdf.open(pdf_path) as doc:
+        if doc.page_count == 0:
+            return None
+        return _join_cover(*_page_lines(doc[0], 0, texts))[0]
 
 
 def _normalize(text: str) -> str:

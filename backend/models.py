@@ -24,7 +24,9 @@ class Project(Base):
     code: Mapped[str] = mapped_column(String(100))
     # 方案编号的规范化形式（去首尾空白、小写），用于唯一性校验
     code_key: Mapped[str] = mapped_column(String(100), unique=True)
-    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 研究名称：中文、英文各一个，都可以不填。封面标题按它翻译（ADR 0006）
+    name_zh: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    name_en: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -79,6 +81,8 @@ class TranslationJob(Base):
     auto_terms_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     dual_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     mono_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # 封面标题没有按研究名称翻译的原因（CoverTitleIssue），任务开始时判断；文档没有封面标题或会按研究名称翻译时为空
+    cover_title_issue: Mapped[str | None] = mapped_column(String(20), nullable=True)
     retry_of_job_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

@@ -79,7 +79,9 @@ export interface Term {
 export interface Project {
   id: number
   code: string
-  name: string | null
+  /** 研究名称：封面标题和源语言研究名称相同时，整段译成目标语言的研究名称 */
+  name_zh: string | null
+  name_en: string | null
   job_count: number
   term_count: number
   created_at: string
@@ -87,7 +89,8 @@ export interface Project {
 
 export interface ProjectInput {
   code: string
-  name: string | null
+  name_zh: string | null
+  name_en: string | null
 }
 
 export interface TermInput {
@@ -128,6 +131,8 @@ export interface Job {
   has_mono_pdf: boolean
   has_snapshot: boolean
   files_purged: boolean
+  /** 翻译成功、但封面标题没有按研究名称翻译时的提示 */
+  cover_title_notice: string | null
 }
 
 export interface ListParams {

@@ -41,7 +41,7 @@ def list_projects(
 @router.post("", response_model=ProjectOut, status_code=201)
 def create_project(body: ProjectIn, session: Session = Depends(get_session)):
     try:
-        project = projects.create_project(session, body.code, body.name)
+        project = projects.create_project(session, body.code, body.name_zh, body.name_en)
     except projects.ProjectCodeTakenError as exc:
         raise _code_taken_http(exc) from exc
     return _out(session, project)
@@ -56,7 +56,7 @@ def get_project(project_id: int, session: Session = Depends(get_session)):
 def update_project(project_id: int, body: ProjectIn, session: Session = Depends(get_session)):
     _get_or_404(session, project_id)
     try:
-        project = projects.update_project(session, project_id, body.code, body.name)
+        project = projects.update_project(session, project_id, body.code, body.name_zh, body.name_en)
     except projects.ProjectCodeTakenError as exc:
         raise _code_taken_http(exc) from exc
     return _out(session, project)
