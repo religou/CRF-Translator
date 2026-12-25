@@ -15,7 +15,6 @@ class TermIn(BaseModel):
     # 全局术语的英文可以暂时为空（待补英文），见 termbase.check_pending_en
     en: str = Field(default="", max_length=500)
     applicable_direction: ApplicableDirection = ApplicableDirection.both
-    note: str | None = Field(default=None, max_length=1000)
     category: TermCategory = TermCategory.other
 
     @field_validator("zh")
@@ -37,7 +36,6 @@ class TermIn(BaseModel):
             en=self.en,
             applicable_direction=self.applicable_direction,
             ref=ref,
-            note=self.note,
             category=self.category,
         )
 
@@ -66,7 +64,6 @@ class TermOut(BaseModel):
     en: str
     applicable_direction: ApplicableDirection
     applicable_direction_label: str
-    note: str | None
     # 英文为空的全局术语：在补上英文之前不参与翻译
     pending_en: bool = False
     category: TermCategory
@@ -99,7 +96,6 @@ class TermOut(BaseModel):
             en=term.en,
             applicable_direction=direction,
             applicable_direction_label=direction.label,
-            note=term.note,
             pending_en=is_pending(term),
             category=category,
             category_label=category.label,

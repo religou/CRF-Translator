@@ -44,7 +44,6 @@ class Term(Base):
     zh: Mapped[str] = mapped_column(String(500))
     en: Mapped[str] = mapped_column(String(500))
     applicable_direction: Mapped[str] = mapped_column(String(10))
-    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     zh_key: Mapped[str] = mapped_column(String(500), index=True)
     en_key: Mapped[str] = mapped_column(String(500), index=True)
     # 术语分类（TermCategory）。同一组中英文出现在几种位置就存几条记录（ADR 0005）

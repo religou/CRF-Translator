@@ -56,7 +56,7 @@ def project_terms(session):
 
 def test_copies_used_global_terms_and_auto_terms(session, tmp_path):
     pid = ensure_project(session)
-    termbase.create_term(session, None, TermDraft("受试者识别号", "Subject ID", AD.both, note="通用"))
+    termbase.create_term(session, None, TermDraft("受试者识别号", "Subject ID", AD.both))
     termbase.create_term(session, None, TermDraft("剂量", "Dose", AD.en2zh))
     termbase.create_term(session, None, TermDraft("未用到", "Not Used", AD.both))
     termbase.create_term(session, pid, TermDraft("访视日期（项目）", "Visit Date", AD.both))
@@ -82,8 +82,6 @@ def test_copies_used_global_terms_and_auto_terms(session, tmp_path):
         ("剂量", "Dose", "en2zh", "global", job.id),
         ("开始日期", "Start Date", "en2zh", "auto", job.id),
     ]
-    copied = session.scalar(select(Term).where(Term.project_id == pid, Term.en == "Subject ID"))
-    assert copied.note == "通用"
 
     # 再翻译一次：已有的原文都不重复写入
     assert fill_project_termbase(session, add_job(session), pdf, snapshot, auto) == type(result)(0, 0)

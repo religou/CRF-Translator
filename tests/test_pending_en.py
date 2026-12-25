@@ -47,8 +47,8 @@ def test_pending_terms_are_left_out_of_translation(client):
 
 
 def test_import_pending_rows(client):
-    data = make_xlsx([["经胸超声心动图明细", None, "仅中译英", None, "表单名称"],
-                      ["DXA检查明细", None, None, None, "表单名称"]])  # 方向留空按仅中译英
+    data = make_xlsx([["经胸超声心动图明细", None, "仅中译英", "表单名称"],
+                      ["DXA检查明细", None, None, "表单名称"]])  # 方向留空按仅中译英
     assert client.post("/api/terms/import", files={"file": ("t.xlsx", data, XLSX)}).json() == {"imported": 2}
     # 项目术语库导入仍然要求英文
     resp = client.post(f"{P1}/terms/import", files={"file": ("t.xlsx", data, XLSX)})

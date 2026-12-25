@@ -43,9 +43,9 @@ def test_template_headers(client):
 def test_import_success_and_blank_direction_defaults_to_both(client):
     data = make_xlsx(
         [
-            ["受试者编号", "Subject ID", None, "首页"],
+            ["受试者编号", "Subject ID", None],
             [None, None, None, None],
-            ["不良事件", "Adverse Event", "仅英译中", None, "选项", "多余列忽略"],
+            ["不良事件", "Adverse Event", "仅英译中", "选项", "多余列忽略"],
         ]
     )
     resp = upload(client, data)
@@ -56,7 +56,7 @@ def test_import_success_and_blank_direction_defaults_to_both(client):
     # 分类留空按“其他”
     assert items["受试者编号"]["category"] == "other"
     assert items["不良事件"]["category_label"] == "选项"
-    assert items["受试者编号"]["note"] == "首页"
+    assert "note" not in items["受试者编号"]
     assert items["不良事件"]["applicable_direction"] == "en2zh"
 
 
@@ -130,7 +130,7 @@ def test_not_xlsx(client):
 
 
 def test_export_round_trip(client):
-    client.post("/api/terms", json={"zh": "受试者编号", "en": "Subject ID", "note": "首页"})
+    client.post("/api/terms", json={"zh": "受试者编号", "en": "Subject ID"})
     client.post(
         "/api/terms",
         json={"zh": "不良事件", "en": "Adverse Event", "applicable_direction": "zh2en"},
@@ -141,28 +141,27 @@ def test_export_round_trip(client):
     rows = read_rows(resp.content)
     assert rows[0] == EXPORT_HEADERS
     assert [r[:4] for r in rows[1:]] == [
-        ["受试者编号", "Subject ID", "双向", "首页"],
-        ["不良事件", "Adverse Event", "仅中译英", None],
+        ["受试者编号", "Subject ID", "双向", "其他"],
+        ["不良事件", "Adverse Event", "仅中译英", "其他"],
     ]
-    assert [r[4] for r in rows[1:]] == ["其他", "其他"]
-    assert all(isinstance(r[5], str) and len(r[5]) == 19 for r in rows[1:])
+    assert all(isinstance(r[4], str) and len(r[4]) == 19 for r in rows[1:])
 
 
 def test_import_category(client):
     data = make_xlsx([
-        ["其他", "Other", "双向", None, "选项"],
-        ["其他（请注明）", "Other", "双向", None, "变量名称"],  # 原文相同、分类不同：允许，译法也可以不同
-        ["剂量", "Dose", "双向", None, "不存在的分类"],
+        ["其他", "Other", "双向", "选项"],
+        ["其他（请注明）", "Other", "双向", "变量名称"],  # 原文相同、分类不同：允许，译法也可以不同
+        ["剂量", "Dose", "双向", "不存在的分类"],
     ])
     resp = upload(client, data)
     assert resp.status_code == 422
     assert resp.json()["detail"]["invalid_rows"] == [{"row": 4, "reason": "分类无效：不存在的分类"}]
     assert upload(client, make_xlsx([
-        ["其他", "Other", "双向", None, "选项"],
-        ["其他（请注明）", "Other", "双向", None, "变量名称"],
+        ["其他", "Other", "双向", "选项"],
+        ["其他（请注明）", "Other", "双向", "变量名称"],
     ])).json() == {"imported": 2}
     # 同一分类下原文仍然唯一
-    resp = upload(client, make_xlsx([["其它", "other", "双向", None, "选项"]]))
+    resp = upload(client, make_xlsx([["其它", "other", "双向", "选项"]]))
     assert resp.status_code == 409
 
 
@@ -171,3 +170,26 @@ def test_old_template_without_category_column(client):
                      headers=["中文", "英文", "适用方向", "备注", "最后修改时间"])
     assert upload(client, data).json() == {"imported": 1}
     assert client.get("/api/terms").json()["items"][0]["category"] == "other"
+
+
+def test_old_files_with_note_column(client):
+    """以前的模板和导出文件有“备注”列：按表头找列，备注忽略，照常导入。"""
+    old_export = make_xlsx(
+        [["受试者编号", "Subject ID", "双向", "首页", "变量名称", "2026-01-01 00:00:00", "人工"]],
+        headers=["中文", "英文", "适用方向", "备注", "分类", "最后修改时间", "来源"],
+    )
+    assert upload(client, old_export).json() == {"imported": 1}
+    (item,) = client.get("/api/terms").json()["items"]
+    assert (item["zh"], item["en"], item["applicable_direction"], item["category"]) == (
+        "受试者编号", "Subject ID", "both", "variable")
+    # 列的顺序不同也按表头找
+    reordered = make_xlsx([["变量名称", "Visit Date", "访视日期", "仅英译中"]], headers=["分类", "英文", "中文", "适用方向"])
+    assert upload(client, reordered).json() == {"imported": 1}
+    visit = next(i for i in client.get("/api/terms").json()["items"] if i["en"] == "Visit Date")
+    assert (visit["zh"], visit["applicable_direction"], visit["category"]) == ("访视日期", "en2zh", "variable")
+
+
+def test_file_without_header_names_reads_first_three_columns(client):
+    data = make_xlsx([["受试者编号", "Subject ID", "仅中译英"]], headers=["A", "B", "C"])
+    assert upload(client, data).json() == {"imported": 1}
+    assert client.get("/api/terms").json()["items"][0]["applicable_direction"] == "zh2en"

@@ -38,13 +38,12 @@ def normalize_key(s: str) -> str:
 
 @dataclass(frozen=True)
 class TermDraft:
-    """待校验的术语。ref 标识来源：Excel 行号、已有术语 id 或 None。note 不参与唯一性。"""
+    """待校验的术语。ref 标识来源：Excel 行号、已有术语 id 或 None。"""
 
     zh: str
     en: str
     applicable_direction: ApplicableDirection
     ref: int | None = None
-    note: str | None = None
     category: TermCategory = TermCategory.other
 
 
@@ -170,7 +169,6 @@ def term_to_draft(term: Term) -> TermDraft:
         en=term.en,
         applicable_direction=ApplicableDirection(term.applicable_direction),
         ref=term.id,
-        note=term.note,
         category=TermCategory(term.category or TermCategory.other.value),
     )
 
@@ -204,18 +202,10 @@ def _check_one(session: Session, draft: TermDraft, project_id: int | None, exclu
         raise TermConflictError(conflicts)
 
 
-def _clean_note(note: str | None) -> str | None:
-    if note is None:
-        return None
-    note = note.strip()
-    return note or None
-
-
 def apply_draft(term: Term, draft: TermDraft) -> None:
     term.zh = draft.zh.strip()
     term.en = draft.en.strip()
     term.applicable_direction = draft.applicable_direction.value
-    term.note = _clean_note(draft.note)
     term.category = draft.category.value
     term.zh_key = normalize_key(term.zh)
     term.en_key = normalize_key(term.en)
@@ -257,8 +247,7 @@ class TermFilter:
         if self.q and self.q.strip():
             q = self.q.strip()
             conditions.append(
-                or_(Term.zh.contains(q, autoescape=True), Term.en.contains(q, autoescape=True),
-                    Term.note.contains(q, autoescape=True))
+                or_(Term.zh.contains(q, autoescape=True), Term.en.contains(q, autoescape=True))
             )
         if self.applicable_direction is not None:
             conditions.append(Term.applicable_direction == self.applicable_direction.value)
@@ -315,7 +304,7 @@ def update_term(session: Session, project_id: int | None, term_id: int, draft: T
     with TERMBASE_WRITE_LOCK:
         term = get_term(session, project_id, term_id)
         _check_one(session, draft, project_id, term_id)
-        # 改了译法的项目术语算人工确认过：来源改为人工，不再关联写入它的任务。只改备注不算。
+        # 改了译法的项目术语算人工确认过：来源改为人工，不再关联写入它的任务。只改分类不算。
         before = (term.zh, term.en, term.applicable_direction)
         apply_draft(term, draft)
         if (term.zh, term.en, term.applicable_direction) != before:

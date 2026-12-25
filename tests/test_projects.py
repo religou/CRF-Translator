@@ -24,7 +24,7 @@ def add_job(session, project_id=1) -> TranslationJob:
 def xlsx(rows) -> bytes:
     wb = Workbook()
     ws = wb.active
-    ws.append(["中文", "英文", "适用方向", "备注"])
+    ws.append(["中文", "英文", "适用方向"])
     for row in rows:
         ws.append(row)
     buf = BytesIO()
@@ -131,12 +131,12 @@ def test_global_term_added_later_marks_project_term(client):
 
 
 def test_move_to_global(client):
-    t = client.post(f"{P1}/terms", json={"zh": "访视", "en": "Visit", "note": "通用"}).json()
+    t = client.post(f"{P1}/terms", json={"zh": "访视", "en": "Visit", "category": "option"}).json()
     resp = client.post(f"{P1}/terms/{t['id']}/move-to-global")
     assert resp.status_code == 200
     assert client.get(f"{P1}/terms").json()["total"] == 0
     moved = client.get("/api/terms").json()["items"][0]
-    assert (moved["id"], moved["zh"], moved["note"]) == (t["id"], "访视", "通用")
+    assert (moved["id"], moved["zh"], moved["category"]) == (t["id"], "访视", "option")
     assert client.post(f"{P1}/terms/{t['id']}/move-to-global").status_code == 404
 
     # 全局术语库同一翻译方向已有相同原文：报冲突，不移动
@@ -186,8 +186,8 @@ def test_origin_filter_bulk_delete_and_edit(client, session):
     item = auto["items"][0]
     assert (item["origin_label"], item["source_job_id"], item["source_filename"]) == ("AI翻译", job.id, "crf.pdf")
 
-    # 只改备注，来源不变；改了译法，来源改为人工、不再关联任务
-    resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "访视", "en": "Visit", "applicable_direction": "en2zh", "note": "已看"})
+    # 只改分类，来源不变；改了译法，来源改为人工、不再关联任务
+    resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "访视", "en": "Visit", "applicable_direction": "en2zh", "category": "option"})
     assert (resp.json()["origin"], resp.json()["source_job_id"]) == ("auto", job.id)
     resp = client.put(f"{P1}/terms/{item['id']}", json={"zh": "随访", "en": "Visit", "applicable_direction": "en2zh"})
     assert (resp.json()["origin"], resp.json()["source_job_id"]) == ("manual", None)

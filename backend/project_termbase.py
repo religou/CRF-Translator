@@ -88,7 +88,7 @@ def used_global_drafts(
             .limit(1)
         )
         if term is not None:
-            drafts.append(TermDraft(zh=term.zh, en=term.en, applicable_direction=ApplicableDirection(term.applicable_direction), note=term.note))
+            drafts.append(TermDraft(zh=term.zh, en=term.en, applicable_direction=ApplicableDirection(term.applicable_direction)))
         else:
             drafts.append(TermDraft(zh=zh, en=en, applicable_direction=ApplicableDirection(direction.value)))
     return drafts
@@ -179,7 +179,7 @@ PLACEHOLDER = re.compile(r"\{v\d+\}")
 def fill_from_term_list(session: Session, job: TranslationJob, rows) -> FillResult:
     """按术语翻译成功后，把术语清单里项目术语库还没有的项补进来（包括“其他”类）。
 
-    - 查到全局术语的：复制那条全局术语（保留适用方向和备注），分类取这一项在文档里的分类，来源“全局”；
+    - 查到全局术语的：复制那条全局术语（保留适用方向），分类取这一项在文档里的分类，来源“全局”；
     - 翻译接口给的译法：适用方向为任务的翻译方向，来源“AI翻译”；
     - 来自研究名称和项目术语库的不写；和项目术语库里已有术语冲突的（同一翻译方向、同一分类下原文相同）跳过；
       超过 500 字的跳过。同一原文出现在几种分类，就写几条（ADR 0005）。
@@ -197,7 +197,7 @@ def fill_from_term_list(session: Session, job: TranslationJob, rows) -> FillResu
                 term = row.term
                 draft = TermDraft(zh=term.zh, en=term.en,
                                   applicable_direction=ApplicableDirection(term.applicable_direction),
-                                  note=term.note, category=row.category)
+                                  category=row.category)
                 origin = TermOrigin.global_
             elif row.origin == API:
                 zh, en = _pair(direction, row.text, row.target)

@@ -12,8 +12,8 @@ from backend.termbase import (
 )
 
 
-def d(zh, en, direction, ref=None, note=None):
-    return TermDraft(zh=zh, en=en, applicable_direction=direction, ref=ref, note=note)
+def d(zh, en, direction, ref=None):
+    return TermDraft(zh=zh, en=en, applicable_direction=direction, ref=ref)
 
 
 @pytest.mark.parametrize(
@@ -95,9 +95,8 @@ def test_update_excludes_self(session):
     term = create_term(session, None, d("受试者编号", "Subject ID", AD.both))
     other = create_term(session, None, d("访视日期", "Visit Date", AD.both))
 
-    updated = update_term(session, None, term.id, d("受试者编号", "subject  id", AD.both, note="改大小写"))
+    updated = update_term(session, None, term.id, d("受试者编号", "subject  id", AD.both))
     assert updated.en == "subject  id"
-    assert updated.note == "改大小写"
 
     with pytest.raises(TermConflictError) as exc_info:
         update_term(session, None, other.id, d("受试者编号", "Visit Date", AD.both))

@@ -13,12 +13,15 @@ from backend.enums import ApplicableDirection, TermCategory, TermOrigin
 from backend.models import Term
 from backend.termbase import TermDraft
 
+ZH_HEADER = "中文"
+EN_HEADER = "英文"
+DIRECTION_HEADER = "适用方向"
 CATEGORY_HEADER = "分类"
-HEADERS = ["中文", "英文", "适用方向", "备注", CATEGORY_HEADER]
+HEADERS = [ZH_HEADER, EN_HEADER, DIRECTION_HEADER, CATEGORY_HEADER]
 EXPORT_HEADERS = [*HEADERS, "最后修改时间"]
 # 项目术语库导出多一列来源；导入时来源一律记为人工
 PROJECT_EXPORT_HEADERS = [*EXPORT_HEADERS, "来源"]
-_COLUMN_WIDTHS = [30, 40, 12, 40, 12, 20, 10]
+_COLUMN_WIDTHS = [30, 40, 12, 12, 20, 10]
 
 
 @dataclass(frozen=True)
@@ -59,7 +62,6 @@ def export_terms(terms: Iterable[Term], with_origin: bool = False) -> bytes:
             term.zh,
             term.en,
             ApplicableDirection(term.applicable_direction).label,
-            term.note,
             TermCategory(term.category or TermCategory.other.value).label,
             local.strftime("%Y-%m-%d %H:%M:%S"),
         ]
@@ -76,9 +78,11 @@ def _cell_text(value: object) -> str:
 
 
 def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDraft], list[InvalidRow]]:
-    """读取首个工作表：第 1 行为表头，前 4 列依次为 中文/英文/适用方向/备注。
+    """读取首个工作表，第 1 行为表头。
 
-    分类按表头“分类”找列（旧模板没有这一列时都按“其他”）；留空按“其他”，填了不认识的分类时这一行无效。其余列忽略。
+    按表头名称找“中文”“英文”“适用方向”“分类”四列，其余列忽略（以前的模板和导出文件里的“备注”“最后修改时间”
+    “来源”列都不读）。表头里没有“中文”“英文”时，按前三列依次为 中文/英文/适用方向。
+    分类列没有或留空时按“其他”；填了不认识的分类时这一行无效。
     """
     try:
         wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
@@ -90,16 +94,28 @@ def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDr
     try:
         ws = wb.active
         header = [_cell_text(v) for v in next(ws.iter_rows(min_row=1, max_row=1, values_only=True), ())]
-        category_col = header.index(CATEGORY_HEADER) if CATEGORY_HEADER in header else None
-        width = max(4, (category_col or 0) + 1)
+
+        def column(name: str, default: int | None) -> int | None:
+            return header.index(name) if name in header else default
+
+        by_name = ZH_HEADER in header and EN_HEADER in header
+        zh_col = column(ZH_HEADER, 0)
+        en_col = column(EN_HEADER, 1)
+        direction_col = column(DIRECTION_HEADER, None if by_name else 2)
+        category_col = column(CATEGORY_HEADER, None)
+        used = [c for c in (zh_col, en_col, direction_col, category_col) if c is not None]
+        width = max(used) + 1
+
+        def cell(values: list, col: int | None) -> str:
+            return _cell_text(values[col]) if col is not None else ""
+
         for row_no, values in enumerate(
             ws.iter_rows(min_row=2, max_col=width, values_only=True), start=2
         ):
             values = (list(values) + [None] * width)[:width]
-            cells = [_cell_text(v) for v in values[:4]]
-            zh, en, direction_text, note = cells
-            category_text = _cell_text(values[category_col]) if category_col is not None else ""
-            if not any(cells) and not category_text:
+            zh, en = cell(values, zh_col), cell(values, en_col)
+            direction_text, category_text = cell(values, direction_col), cell(values, category_col)
+            if not any((zh, en, direction_text, category_text)):
                 continue
             reasons = []
             if not zh:
@@ -119,8 +135,6 @@ def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDr
                     reasons.append(f"适用方向无效：{direction_text}")
             if not en and allow_empty_en and direction is not ApplicableDirection.zh2en:
                 reasons.append("英文为空时，适用方向只能是“仅中译英”")
-            if len(note) > 1000:
-                reasons.append("备注超过 1000 字")
             category = TermCategory.other
             if category_text:
                 try:
@@ -131,10 +145,7 @@ def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDr
                 invalid.append(InvalidRow(row=row_no, reason="；".join(reasons)))
                 continue
             drafts.append(
-                TermDraft(
-                    zh=zh, en=en, applicable_direction=direction, ref=row_no, note=note or None,
-                    category=category,
-                )
+                TermDraft(zh=zh, en=en, applicable_direction=direction, ref=row_no, category=category)
             )
     finally:
         wb.close()

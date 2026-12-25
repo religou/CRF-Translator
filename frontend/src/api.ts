@@ -57,7 +57,6 @@ export interface Term {
   en: string
   applicable_direction: ApplicableDirection
   applicable_direction_label: string
-  note: string | null
   /** 英文为空的全局术语：补上英文之前不参与翻译 */
   pending_en: boolean
   category: TermCategory
@@ -99,7 +98,6 @@ export interface TermInput {
   zh: string
   en: string
   applicable_direction: ApplicableDirection
-  note: string | null
   category: TermCategory
 }
 

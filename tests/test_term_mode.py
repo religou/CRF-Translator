@@ -115,7 +115,7 @@ def session_factory(term_settings):
 def seed(session_factory):
     with session_factory() as session:
         pid = ensure_project(session)
-        termbase.create_term(session, None, TermDraft("检查日期", "Exam Date", AD.both, note="全局", category=C.variable))
+        termbase.create_term(session, None, TermDraft("检查日期", "Exam Date", AD.both, category=C.variable))
         termbase.create_term(session, pid, TermDraft("是", "Yes", AD.both, category=C.option))
         return pid
 
@@ -180,10 +180,10 @@ async def test_term_mode_job(session_factory, term_settings):
 
     # 项目术语库：全局复制、AI翻译写入（包括其他类、封面标题、整段翻译的文字），项目里已有的不重复
     with session_factory() as session:
-        terms = {(t.en, t.category): (t.zh, t.origin, t.note, t.applicable_direction, t.source_job_id)
+        terms = {(t.en, t.category): (t.zh, t.origin, t.applicable_direction, t.source_job_id)
                  for t in session.scalars(select(Term).where(Term.project_id == pid))}
-    assert terms[("Exam Date", "variable")] == ("检查日期", "global", "全局", "both", job.id)
-    assert terms[("Myoglobin", "variable")] == ("译:Myoglobin", "auto", None, "en2zh", job.id)
+    assert terms[("Exam Date", "variable")] == ("检查日期", "global", "both", job.id)
+    assert terms[("Myoglobin", "variable")] == ("译:Myoglobin", "auto", "en2zh", job.id)
     assert terms[("A Phase III Study of X", "cover")][1] == "auto"
     assert terms[("Blank CRF", "other")][1] == "auto"
     assert terms[("Myoglobin Level", "other")][1] == "auto"

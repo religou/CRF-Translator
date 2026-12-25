@@ -28,7 +28,6 @@ interface TermForm {
   zh: string
   en: string
   applicable_direction: ApplicableDirection
-  note?: string
   category: TermCategory
 }
 
@@ -48,7 +47,7 @@ const labelOf = <T extends string>(options: { value: T; label: string }[], value
 /** 筛选条件写成一句中文，没有筛选条件时为空字符串。 */
 function describeFilters(s: DeleteAllState): string {
   const parts: string[] = []
-  if (s.q) parts.push(`中文、英文或备注包含“${s.q}”`)
+  if (s.q) parts.push(`中文或英文包含“${s.q}”`)
   if (s.applicable_direction) parts.push(`适用方向为${labelOf(APPLICABLE_DIRECTION_OPTIONS, s.applicable_direction)}`)
   if (s.category) parts.push(`分类为${labelOf(TERM_CATEGORY_OPTIONS, s.category)}`)
   if (s.origin) parts.push(`来源为${labelOf(TERM_ORIGIN_OPTIONS, s.origin)}`)
@@ -57,7 +56,7 @@ function describeFilters(s: DeleteAllState): string {
 
 const sameCode = (input: string, code: string) => input.trim().toLowerCase() === code.trim().toLowerCase()
 
-const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', note: '', category: 'other' }
+const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', category: 'other' }
 
 /** projectId 缺省时是全局术语库；传入时是该项目的项目术语库（嵌在项目详情里，不带外框）。 */
 export default function TermsView({ projectId }: { projectId?: number }) {
@@ -129,7 +128,6 @@ export default function TermsView({ projectId }: { projectId?: number }) {
       zh: term.zh,
       en: term.en,
       applicable_direction: term.applicable_direction,
-      note: term.note ?? '',
       category: term.category,
     })
     setFormConflicts([])
@@ -143,12 +141,10 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     } catch {
       return
     }
-    const note = values.note?.trim()
     const body: TermInput = {
       zh: values.zh,
       en: values.en,
       applicable_direction: values.applicable_direction,
-      note: note ? note : null,
       category: values.category,
     }
     setSaving(true)
@@ -381,7 +377,6 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           { title: '来源翻译任务', dataIndex: 'source_filename', ellipsis: true },
         ] as TableColumnsType<Term>)
       : []),
-    { title: '备注', dataIndex: 'note' },
     { title: '最后修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
     {
       title: '操作',
@@ -554,9 +549,6 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           </Form.Item>
           <Form.Item label="分类" name="category">
             <Select options={TERM_CATEGORY_OPTIONS} />
-          </Form.Item>
-          <Form.Item label="备注" name="note">
-            <Input.TextArea maxLength={1000} rows={3} />
           </Form.Item>
         </Form>
         {formConflicts.length > 0 && (
