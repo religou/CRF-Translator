@@ -156,6 +156,8 @@ export default function JobsView({ projectId }: { projectId: number }) {
       },
     },
     { title: '创建时间', width: 180, render: (_, job) => formatTime(job.created_at) },
+    // 已完成、失败、已取消的任务有结束时间；排队中和运行中的为空
+    { title: '结束时间', width: 180, render: (_, job) => formatTime(job.finished_at) },
     {
       title: '操作',
       width: 420,
