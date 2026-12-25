@@ -168,9 +168,9 @@ export default function JobsView({ projectId }: { projectId: number }) {
               取消
             </Button>
           )}
-          {job.has_mono_pdf && <a href={jobMonoUrl(job.id)}>下载纯译文 PDF</a>}
-          {job.has_dual_pdf && <a href={jobDualUrl(job.id)}>下载双语对照 PDF</a>}
-          {job.has_term_list && <a href={jobTermListUrl(job.id)}>下载术语清单</a>}
+          {job.has_mono_pdf && <a href={jobMonoUrl(job.id)}>纯译文 PDF</a>}
+          {job.has_dual_pdf && <a href={jobDualUrl(job.id)}>双语对照 PDF</a>}
+          {job.has_term_list && <a href={jobTermListUrl(job.id)}>术语清单</a>}
         </Space>
       ),
     },
