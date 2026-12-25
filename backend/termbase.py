@@ -220,6 +220,8 @@ def new_term(
 ) -> Term:
     term = Term(project_id=project_id, origin=origin.value, source_job_id=source_job_id)
     apply_draft(term, draft)
+    # 创建时间只在新建时记，编辑和移到全局术语库都不变
+    term.created_at = term.updated_at
     return term
 
 

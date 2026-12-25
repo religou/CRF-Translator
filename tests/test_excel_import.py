@@ -144,7 +144,8 @@ def test_export_round_trip(client):
         ["受试者编号", "Subject ID", "双向", "其他"],
         ["不良事件", "Adverse Event", "仅中译英", "其他"],
     ]
-    assert all(isinstance(r[4], str) and len(r[4]) == 19 for r in rows[1:])
+    # 创建时间、修改时间：新建时相同
+    assert all(isinstance(r[4], str) and len(r[4]) == 19 and r[4] == r[5] for r in rows[1:])
 
 
 def test_import_category(client):

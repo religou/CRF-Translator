@@ -18,10 +18,10 @@ EN_HEADER = "英文"
 DIRECTION_HEADER = "适用方向"
 CATEGORY_HEADER = "分类"
 HEADERS = [ZH_HEADER, EN_HEADER, DIRECTION_HEADER, CATEGORY_HEADER]
-EXPORT_HEADERS = [*HEADERS, "最后修改时间"]
+EXPORT_HEADERS = [*HEADERS, "创建时间", "修改时间"]
 # 项目术语库导出多一列来源；导入时来源一律记为人工
 PROJECT_EXPORT_HEADERS = [*EXPORT_HEADERS, "来源"]
-_COLUMN_WIDTHS = [30, 40, 12, 12, 20, 10]
+_COLUMN_WIDTHS = [30, 40, 12, 12, 20, 20, 10]
 
 
 @dataclass(frozen=True)
@@ -52,18 +52,22 @@ def build_template() -> bytes:
     return _workbook_bytes(HEADERS, [])
 
 
+def _local_time(value) -> str:
+    """时间存的是 UTC naive，导出时转成服务器本地时间字符串。"""
+    return value.replace(tzinfo=UTC).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def export_terms(terms: Iterable[Term], with_origin: bool = False) -> bytes:
     """with_origin 为 True 时（项目术语库）多导出一列来源。"""
     rows = []
     for term in terms:
-        # updated_at 存的是 UTC naive，导出时转成服务器本地时间字符串
-        local = term.updated_at.replace(tzinfo=UTC).astimezone()
         row = [
             term.zh,
             term.en,
             ApplicableDirection(term.applicable_direction).label,
             TermCategory(term.category or TermCategory.other.value).label,
-            local.strftime("%Y-%m-%d %H:%M:%S"),
+            _local_time(term.created_at),
+            _local_time(term.updated_at),
         ]
         if with_origin:
             row.append(TermOrigin(term.origin).label)
@@ -80,7 +84,7 @@ def _cell_text(value: object) -> str:
 def parse_import(data: bytes, allow_empty_en: bool = False) -> tuple[list[TermDraft], list[InvalidRow]]:
     """读取首个工作表，第 1 行为表头。
 
-    按表头名称找“中文”“英文”“适用方向”“分类”四列，其余列忽略（以前的模板和导出文件里的“备注”“最后修改时间”
+    按表头名称找“中文”“英文”“适用方向”“分类”四列，其余列忽略（以前的模板和导出文件里的“备注”“创建时间”“修改时间”“最后修改时间”
     “来源”列都不读）。表头里没有“中文”“英文”时，按前三列依次为 中文/英文/适用方向。
     分类列没有或留空时按“其他”；填了不认识的分类时这一行无效。
     """

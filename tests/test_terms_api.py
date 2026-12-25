@@ -96,3 +96,17 @@ def test_update_conflict(client):
     (conflict,) = resp.json()["detail"]["conflicts"]
     assert conflict["direction"] == "zh2en"
     assert conflict["term_id"] == other["id"]
+
+
+def test_created_at_kept_on_edit_and_move(client):
+    """创建时间只在新建时记：编辑和移到全局术语库都不变，修改时间跟着变。"""
+    import time
+
+    term = client.post("/api/projects/1/terms", json={"zh": "访视", "en": "Visit"}).json()
+    assert term["created_at"] == term["updated_at"]
+    time.sleep(0.01)
+    edited = client.put(f"/api/projects/1/terms/{term['id']}", json={"zh": "随访", "en": "Visit"}).json()
+    assert edited["created_at"] == term["created_at"] and edited["updated_at"] > term["updated_at"]
+    time.sleep(0.01)
+    (moved,) = client.post(f"/api/projects/1/terms/{term['id']}/move-to-global").json()
+    assert moved["created_at"] == term["created_at"] and moved["updated_at"] > edited["updated_at"]

@@ -63,6 +63,7 @@ export interface Term {
   category_label: string
   /** 同一术语库里原文相同的其他记录（不同分类）译法和它不一样 */
   inconsistent: boolean
+  created_at: string
   updated_at: string
   /** 以下只对项目术语有意义：来源和写入它的翻译任务 */
   origin: TermOrigin

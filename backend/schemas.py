@@ -70,6 +70,7 @@ class TermOut(BaseModel):
     category_label: str
     # 同一术语库里原文相同的其他记录（不同分类）译法和它不一样（ADR 0005）
     inconsistent: bool = False
+    created_at: datetime
     updated_at: datetime
     # 只对项目术语有意义：来源、写入它的翻译任务，以及和全局术语库的关系
     origin: TermOrigin
@@ -100,6 +101,7 @@ class TermOut(BaseModel):
             category=category,
             category_label=category.label,
             inconsistent=inconsistent,
+            created_at=term.created_at,
             updated_at=term.updated_at,
             origin=origin,
             origin_label=origin.label,

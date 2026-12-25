@@ -54,6 +54,8 @@ class Term(Base):
     source_job_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("translation_jobs.id", ondelete="SET NULL"), nullable=True
     )
+    # 创建时间：没有显式给出时和修改时间相同（新建的那一刻）
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda ctx: ctx.get_current_parameters()["updated_at"])
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 

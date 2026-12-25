@@ -377,7 +377,8 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           { title: '来源翻译任务', dataIndex: 'source_filename', ellipsis: true },
         ] as TableColumnsType<Term>)
       : []),
-    { title: '最后修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
+    { title: '创建时间', width: 180, render: (_, term) => formatTime(term.created_at) },
+    { title: '修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
     {
       title: '操作',
       width: isProject ? 220 : 140,
