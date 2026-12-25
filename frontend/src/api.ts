@@ -195,9 +195,14 @@ export async function deleteProject(id: number): Promise<void> {
 const termsPath = (projectId: number | null) =>
   projectId == null ? '/api/terms' : `/api/projects/${projectId}/terms`
 
+/** 术语列表可以按哪一列排序；不传时按修改时间从新到旧 */
+export type TermSortField = 'en' | 'zh' | 'created_at' | 'updated_at'
+
 export async function listTerms(
   projectId: number | null,
   params: ListParams & {
+    sort?: TermSortField
+    order?: 'asc' | 'desc'
     applicable_direction?: ApplicableDirection
     origin?: TermOrigin
     category?: TermCategory

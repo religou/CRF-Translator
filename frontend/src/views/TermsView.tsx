@@ -22,7 +22,16 @@ import {
   termsTemplateUrl,
   updateTerm,
 } from '../api'
-import type { ApplicableDirection, Conflict, Project, Term, TermCategory, TermInput, TermOrigin } from '../api'
+import type {
+  ApplicableDirection,
+  Conflict,
+  Project,
+  Term,
+  TermCategory,
+  TermInput,
+  TermOrigin,
+  TermSortField,
+} from '../api'
 
 interface TermForm {
   zh: string
@@ -76,6 +85,8 @@ export default function TermsView({ projectId }: { projectId?: number }) {
   const [pendingFilter, setPendingFilter] = useState<boolean | undefined>()
   const [loading, setLoading] = useState(false)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
+  // 点表头排序；为空时按修改时间从新到旧（后端默认）
+  const [sort, setSort] = useState<{ field: TermSortField; order: 'asc' | 'desc' } | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -88,6 +99,8 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         pending_en: pendingFilter,
         page,
         page_size: pageSize,
+        sort: sort?.field,
+        order: sort?.order,
       })
       setTerms(data.items)
       setTotal(data.total)
@@ -97,7 +110,7 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     } finally {
       setLoading(false)
     }
-  }, [message, scope, query, directionFilter, originFilter, categoryFilter, pendingFilter, page, pageSize])
+  }, [message, scope, query, directionFilter, originFilter, categoryFilter, pendingFilter, page, pageSize, sort])
 
   useEffect(() => {
     load()
@@ -342,10 +355,19 @@ export default function TermsView({ projectId }: { projectId?: number }) {
     },
   }
 
+  /** 可以点表头排序的列：由后端排序，排序状态受控 */
+  const sortable = (field: TermSortField) => ({
+    sorter: true,
+    sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
+    sortOrder: sort?.field === field ? (sort.order === 'asc' ? ('ascend' as const) : ('descend' as const)) : null,
+  })
+
   const columns: TableColumnsType<Term> = [
-    { title: '中文', dataIndex: 'zh' },
+    { title: <Tooltip title="中文按字符编码排序，不按拼音">中文</Tooltip>, dataIndex: 'zh', key: 'zh', ...sortable('zh') },
     {
       title: '英文',
+      key: 'en',
+      ...sortable('en'),
       render: (_, term) =>
         term.pending_en ? (
           <Tooltip title="补上英文之前不参与翻译">
@@ -377,8 +399,8 @@ export default function TermsView({ projectId }: { projectId?: number }) {
           { title: '来源翻译任务', dataIndex: 'source_filename', ellipsis: true },
         ] as TableColumnsType<Term>)
       : []),
-    { title: '创建时间', width: 180, render: (_, term) => formatTime(term.created_at) },
-    { title: '修改时间', width: 180, render: (_, term) => formatTime(term.updated_at) },
+    { title: '创建时间', key: 'created_at', width: 180, ...sortable('created_at'), render: (_, term) => formatTime(term.created_at) },
+    { title: '修改时间', key: 'updated_at', width: 180, ...sortable('updated_at'), render: (_, term) => formatTime(term.updated_at) },
     {
       title: '操作',
       width: isProject ? 220 : 140,
@@ -496,6 +518,15 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         loading={loading}
         columns={columns}
         dataSource={terms}
+        onChange={(_pagination, _filters, sorter) => {
+          // 分页由下面的 pagination.onChange 处理，这里只管排序
+          const s = Array.isArray(sorter) ? sorter[0] : sorter
+          const next = s?.order ? { field: s.columnKey as TermSortField, order: s.order === 'ascend' ? ('asc' as const) : ('desc' as const) } : null
+          if (next?.field !== sort?.field || next?.order !== sort?.order) {
+            setSort(next)
+            setPage(1)
+          }
+        }}
         rowSelection={
           isProject
             ? { selectedRowKeys: selectedIds, onChange: (keys) => setSelectedIds(keys as number[]) }

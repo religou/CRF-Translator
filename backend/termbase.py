@@ -18,6 +18,7 @@ import re
 import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import Session
@@ -226,6 +227,37 @@ def new_term(
 
 
 CATEGORY_ORDER = case({c.value: c.rank for c in TermCategory}, value=Term.category, else_=len(TermCategory))
+# 同一原文的几条记录排在一起，组内按分类顺序；排序值相同时用它兜底，翻页结果稳定
+SOURCE_ORDER = (Term.en_key, Term.zh_key, CATEGORY_ORDER, Term.id)
+
+
+class TermSort(str, Enum):
+    """术语列表可以按哪一列排序。"""
+
+    en = "en"
+    zh = "zh"
+    created_at = "created_at"
+    updated_at = "updated_at"
+
+
+class SortOrder(str, Enum):
+    asc = "asc"
+    desc = "desc"
+
+
+def term_order_by(sort: TermSort | None, order: SortOrder | None) -> list:
+    """列表的排序。不指定时按修改时间从新到旧。
+
+    按英文排时待补英文（英文为空）的术语放在最后，不论升序降序。中文按数据库排序规则比较（按编码，不按拼音）。
+    """
+    sort = sort or TermSort.updated_at
+    if order is None:
+        order = SortOrder.desc if sort in (TermSort.created_at, TermSort.updated_at) else SortOrder.asc
+    column = {TermSort.en: Term.en_key, TermSort.zh: Term.zh_key,
+              TermSort.created_at: Term.created_at, TermSort.updated_at: Term.updated_at}[sort]
+    primary = column.desc() if order is SortOrder.desc else column.asc()
+    head = [case((Term.en_key == "", 1), else_=0)] if sort is TermSort.en else []
+    return [*head, primary, *SOURCE_ORDER]
 
 
 @dataclass(frozen=True)
@@ -266,14 +298,15 @@ def list_terms(
     origin: TermOrigin | None = None,
     category: TermCategory | None = None,
     pending_en: bool | None = None,
+    sort: TermSort | None = None,
+    order: SortOrder | None = None,
 ) -> tuple[list[Term], int]:
     conditions = TermFilter(q, applicable_direction, origin, category, pending_en).conditions(project_id)
     total = session.scalar(select(func.count()).select_from(Term).where(*conditions)) or 0
     stmt = (
         select(Term)
         .where(*conditions)
-        # 按原文排列，同一原文的几条记录排在一起，组内按分类顺序
-        .order_by(Term.en_key, Term.zh_key, CATEGORY_ORDER, Term.id)
+        .order_by(*term_order_by(sort, order))
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

@@ -82,6 +82,8 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         origin: TermOrigin | None = None,
         category: TermCategory | None = None,
         pending_en: bool | None = None,
+        sort: termbase.TermSort | None = None,
+        order: termbase.SortOrder | None = None,
         page: int = 1,
         page_size: int = 20,
         project_id: int | None = Depends(scope),
@@ -91,7 +93,7 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         page_size = min(max(page_size, 1), 200)
         terms, total = termbase.list_terms(
             session, project_id, q, applicable_direction, page, page_size, origin=origin, category=category,
-            pending_en=pending_en,
+            pending_en=pending_en, sort=sort, order=order,
         )
         return Page[TermOut](items=outs(session, project_id, terms), total=total)
 

@@ -225,7 +225,8 @@ def test_upload_and_download_term_list(term_settings):
         assert resp.status_code == 201 and resp.json()["auto_extract_terms"] is False
         job_id = resp.json()["id"]
         deadline = time.monotonic() + 15
-        while (job := client.get(f"/api/jobs/{job_id}").json())["status"] != "succeeded":
+        # 任务先标为已完成，紧接着才写术语清单：等两者都好了再检查
+        while not ((job := client.get(f"/api/jobs/{job_id}").json())["status"] == "succeeded" and job["has_term_list"]):
             assert job["status"] != "failed", job["error_message"]
             assert time.monotonic() < deadline
             time.sleep(0.05)

@@ -110,3 +110,34 @@ def test_created_at_kept_on_edit_and_move(client):
     time.sleep(0.01)
     (moved,) = client.post(f"/api/projects/1/terms/{term['id']}/move-to-global").json()
     assert moved["created_at"] == term["created_at"] and moved["updated_at"] > edited["updated_at"]
+
+
+def test_sorting(client, session):
+    """默认按修改时间从新到旧；可按英文、中文、创建时间、修改时间排序；按英文排时待补英文放最后。"""
+    from datetime import datetime
+
+    from backend.models import Term
+
+    rows = [  # (中文, 英文, 适用方向, 创建时间, 修改时间)
+        ("乙", "Beta", "both", datetime(2026, 1, 1), datetime(2026, 1, 5)),
+        ("甲", "alpha", "both", datetime(2026, 1, 2), datetime(2026, 1, 3)),
+        ("丙", "", "zh2en", datetime(2026, 1, 3), datetime(2026, 1, 4)),   # 待补英文
+        ("丁", "Gamma", "both", datetime(2026, 1, 4), datetime(2026, 1, 4)),
+    ]
+    for zh, en, direction, created, updated in rows:
+        session.add(Term(zh=zh, en=en, applicable_direction=direction, zh_key=zh, en_key=en.lower(),
+                         category="other", origin="manual", created_at=created, updated_at=updated))
+    session.commit()
+
+    def order(**params):
+        return [t["zh"] for t in client.get("/api/terms", params=params).json()["items"]]
+
+    assert order() == ["乙", "丙", "丁", "甲"]              # 修改时间从新到旧；同时间按英文（空英文在前）
+    assert order(sort="updated_at", order="asc") == ["甲", "丙", "丁", "乙"]
+    assert order(sort="created_at") == ["丁", "丙", "甲", "乙"]
+    assert order(sort="created_at", order="asc") == ["乙", "甲", "丙", "丁"]
+    assert order(sort="en") == ["甲", "乙", "丁", "丙"]      # 不区分大小写，待补英文放最后
+    assert order(sort="en", order="desc") == ["丁", "乙", "甲", "丙"]
+    assert order(sort="zh", order="asc") == sorted(["甲", "乙", "丙", "丁"])
+    assert client.get("/api/terms", params={"sort": "note"}).status_code == 422
+    assert client.get("/api/terms", params={"order": "up"}).status_code == 422
