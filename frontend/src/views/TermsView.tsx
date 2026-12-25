@@ -464,8 +464,23 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         )}
         <Button onClick={search}>搜索</Button>
         <span className="spacer" />
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          新增术语
+        </Button>
+        <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
+          <Button icon={<UploadOutlined />} loading={importing}>
+            导入
+          </Button>
+        </Upload>
+        <Button icon={<DownloadOutlined />} href={termsTemplateUrl(scope)}>
+          下载模板
+        </Button>
+        <Button icon={<DownloadOutlined />} href={termsExportUrl(scope)}>
+          导出
+        </Button>
+        {/* 会删除数据的按钮放在最后，和其他按钮隔开，减少误点 */}
         {isProject && (
-          <Button danger onClick={onDeleteSelected}>
+          <Button danger className="toolbar-danger-start" onClick={onDeleteSelected}>
             删除所选
           </Button>
         )}
@@ -474,20 +489,6 @@ export default function TermsView({ projectId }: { projectId?: number }) {
             删除全部
           </Button>
         )}
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          新增术语
-        </Button>
-        <Button icon={<DownloadOutlined />} href={termsTemplateUrl(scope)}>
-          下载模板
-        </Button>
-        <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
-          <Button icon={<UploadOutlined />} loading={importing}>
-            导入
-          </Button>
-        </Upload>
-        <Button icon={<DownloadOutlined />} href={termsExportUrl(scope)}>
-          导出
-        </Button>
       </div>
       <Table<Term>
         rowKey="id"

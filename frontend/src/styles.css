@@ -69,6 +69,11 @@ body {
   flex: 1;
 }
 
+/* 删除类按钮和前面的按钮多隔开一些（工具栏 gap 是 8px，这里再加 16px） */
+.toolbar .toolbar-danger-start {
+  margin-inline-start: 16px;
+}
+
 .conflict {
   color: #ff4d4f;
 }
