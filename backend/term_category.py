@@ -209,8 +209,11 @@ def _normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip().lower()
 
 
-def _wrapped_cells(page: int, raw: list[_RawLine], categories: list[TermCategory]) -> list[Line]:
-    """单元格里折行的文字：左对齐、上一行下沿和下一行上沿相距不到半个行高、分类相同的连续几行合成一条。"""
+def cell_groups(raw: list[_RawLine], categories: list[TermCategory]) -> list[list[int]]:
+    """把一页的行分成单元格：左对齐、上一行下沿和下一行上沿相距不到半个行高、分类相同的连续几行算一格。
+
+    返回每格里各行的下标（按从上到下），每一行恰好属于一格。
+    """
     order = sorted(range(len(raw)), key=lambda i: (round(raw[i].x0), raw[i].y0))
     cells: list[list[int]] = []
     for i in order:
@@ -223,8 +226,13 @@ def _wrapped_cells(page: int, raw: list[_RawLine], categories: list[TermCategory
                 cells[-1].append(i)
                 continue
         cells.append([i])
+    return cells
+
+
+def _wrapped_cells(page: int, raw: list[_RawLine], categories: list[TermCategory]) -> list[Line]:
+    """单元格里折行的文字（见 cell_groups）合成一条。"""
     merged = []
-    for cell in cells:
+    for cell in cell_groups(raw, categories):
         if len(cell) < 2:
             continue
         text = " ".join(raw[i].text.strip() for i in cell)

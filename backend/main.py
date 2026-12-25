@@ -83,7 +83,7 @@ class BasePathMiddleware:
         await response(scope, receive, send)
 
 
-def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAPI:
+def create_app(settings: AppSettings | None = None, translate_fn=None, translate_api_factory=None) -> FastAPI:
     # 只在未配置日志时设置；任何地方都不记录 settings 或 API Key。
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
@@ -101,7 +101,7 @@ def create_app(settings: AppSettings | None = None, translate_fn=None) -> FastAP
                 recover_interrupted(session)
 
         await asyncio.to_thread(_recover)
-        runner = JobRunner(session_factory, settings, translate_fn)
+        runner = JobRunner(session_factory, settings, translate_fn, translate_api_factory)
         app.state.runner = runner
         await runner.start()
         cleanup_task = asyncio.create_task(cleanup_loop(session_factory, settings))

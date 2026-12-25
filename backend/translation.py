@@ -26,6 +26,12 @@ class TranslateRequest:
     auto_extract_terms: bool
     # 页眉上算作页面标记的文字，即项目方案编号
     page_mark_texts: tuple[str, ...] = ()
+    # 按术语翻译时（ADR 0007）：BabelDOC 的翻译请求改发给本机翻译服务，不用翻译缓存
+    engine_base_url: str | None = None
+    engine_api_key: str | None = None
+    engine_qps: int | None = None
+    engine_timeout: float | None = None
+    ignore_cache: bool = False
 
 
 def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "SettingsModel":
@@ -35,20 +41,21 @@ def build_pdf2zh_settings(app_settings: AppSettings, req: TranslateRequest) -> "
     return SettingsModel(
         translate_engine_settings=OpenAICompatibleSettings(
             openai_compatible_model=app_settings.openai_model,
-            openai_compatible_base_url=app_settings.openai_base_url,
-            openai_compatible_api_key=app_settings.openai_api_key.get_secret_value(),
+            openai_compatible_base_url=req.engine_base_url or app_settings.openai_base_url,
+            openai_compatible_api_key=req.engine_api_key or app_settings.openai_api_key.get_secret_value(),
             openai_compatible_reasoning_effort=app_settings.openai_reasoning_effort,
-            openai_compatible_timeout=str(app_settings.openai_timeout),
+            openai_compatible_timeout=str(req.engine_timeout or app_settings.openai_timeout),
             openai_compatible_send_reasoning_effort=True,
         ),
         translation=TranslationSettings(
             lang_in=req.direction.lang_in,
             lang_out=req.direction.lang_out,
             output=str(req.output_dir),
-            qps=app_settings.translate_qps,
+            qps=req.engine_qps or app_settings.translate_qps,
             min_text_length=app_settings.min_text_length,
             glossaries=str(req.glossary_csv.resolve()) if req.glossary_csv else None,
             no_auto_extract_glossary=not req.auto_extract_terms,
+            ignore_cache=req.ignore_cache,
         ),
         pdf=PDFSettings(
             no_mono=False,
@@ -133,6 +140,9 @@ def describe_error(error_event: dict | None, exc: BaseException | None) -> str:
     # 整页图片、无文字层的 PDF 在 BabelDOC 0.7.1 中报 "The document contains no paragraphs."
     if matches(_SCANNED_TYPES, _SCANNED_PHRASES):
         return "该文件为扫描件，暂不支持"
+    # 按术语翻译时的翻译接口（ADR 0007）
+    if "TranslateApiError" in names:
+        return "翻译接口登录失败，请检查账号配置" if "翻译接口登录失败" in lowered else "翻译接口调用失败"
     if matches(_AUTH_TYPES, _AUTH_PHRASES):
         return "大模型服务鉴权失败，请检查 API Key 配置"
     if matches(_CONNECTION_TYPES, _CONNECTION_PHRASES):
@@ -143,6 +153,7 @@ def describe_error(error_event: dict | None, exc: BaseException | None) -> str:
 
 
 STAGE_LABELS = {
+    "Resolve Terms": "按术语定译法",
     "Parse PDF and Create Intermediate Representation": "解析 PDF",
     "DetectScannedFile": "检测扫描件",
     "Parse Page Layout": "分析版面",

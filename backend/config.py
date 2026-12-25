@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,6 +21,21 @@ class AppSettings(BaseSettings):
     openai_timeout: float = 60
     # 实测网关 16 并发无 429；并发越高越能掩盖偶发的慢请求。
     translate_qps: int = 16
+    # 翻译方式（ADR 0007）：term 按术语翻译（术语抽取 + 术语库 + 翻译接口，不用大模型）；
+    # llm 为原来的方式（BabelDOC 按文本块交给大模型，并自动抽取术语）。新方式稳定后删除 llm。
+    translate_mode: Literal["term", "llm"] = "term"
+    # 公司的翻译接口（按术语翻译时，给术语库里查不到的项提供译法）。账号只放在 .env 或环境变量里。
+    hr_translate_base_url: str = "https://ai-translate.hengrui.com/admin-api/system"
+    hr_translate_username: str = ""
+    hr_translate_password: SecretStr = SecretStr("")
+    hr_translate_captcha_verification: SecretStr = SecretStr("")
+    hr_translate_is_cache: bool = True
+    hr_translate_scene: int = 3
+    hr_translate_type: int = 1
+    hr_translate_source: str = "BEeMI2LBTA"
+    hr_translate_timeout: float = 30
+    # 同时进行的翻译接口请求数
+    hr_translate_concurrency: int = 16
     max_pages_per_part: int = 50
     # BabelDOC 默认跳过少于 5 个字符的文本，CRF 里 Sex、Unit、Yes 这类短字段名会因此不翻译。
     min_text_length: int = 1

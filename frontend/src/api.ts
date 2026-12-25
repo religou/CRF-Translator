@@ -135,6 +135,8 @@ export interface Job {
   files_purged: boolean
   /** 翻译成功、但封面标题没有按研究名称翻译时的提示 */
   cover_title_notice: string | null
+  /** 按术语翻译的任务成功后有术语清单：每一项用的译法和出处 */
+  has_term_list: boolean
 }
 
 export interface ListParams {
@@ -277,6 +279,7 @@ export async function cancelJob(id: number): Promise<Job> {
 export const jobDualUrl = (id: number) => withBase(`/api/jobs/${id}/dual`)
 export const jobMonoUrl = (id: number) => withBase(`/api/jobs/${id}/mono`)
 export const jobSnapshotUrl = (id: number) => withBase(`/api/jobs/${id}/snapshot`)
+export const jobTermListUrl = (id: number) => withBase(`/api/jobs/${id}/term-list`)
 
 /** 把一条冲突写成中文说明。 */
 export function describeConflict(c: Conflict): string {

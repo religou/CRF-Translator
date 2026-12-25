@@ -79,6 +79,8 @@ class TranslationJob(Base):
     snapshot_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # BabelDOC 输出的自动抽取术语表存档，和术语快照一样永久保留
     auto_terms_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # 按术语翻译时的术语清单（每一项用的译法和出处，ADR 0007），和术语快照一样永久保留
+    term_list_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     dual_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     mono_pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # 封面标题没有按研究名称翻译的原因（CoverTitleIssue），任务开始时判断；文档没有封面标题或会按研究名称翻译时为空

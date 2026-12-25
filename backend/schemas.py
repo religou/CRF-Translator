@@ -218,6 +218,8 @@ class JobOut(BaseModel):
     has_mono_pdf: bool
     has_snapshot: bool
     files_purged: bool
+    # 按术语翻译的任务成功后有术语清单（ADR 0007）
+    has_term_list: bool = False
     # 翻译成功、但封面标题没有按研究名称翻译时的提示（ADR 0006）
     cover_title_notice: str | None = None
 
@@ -249,6 +251,7 @@ class JobOut(BaseModel):
             has_mono_pdf=job.mono_pdf_path is not None and job.files_purged_at is None,
             has_snapshot=job.snapshot_path is not None,
             files_purged=job.files_purged_at is not None,
+            has_term_list=job.term_list_path is not None,
             cover_title_notice=notice,
         )
 

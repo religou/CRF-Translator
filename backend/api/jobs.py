@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from backend import jobs
-from backend.api.terms import existing_project_id
+from backend import jobs, term_list
+from backend.api.terms import existing_project_id, xlsx_response
 from backend.db import get_session
 from backend.enums import JobStatus, TranslationDirection
 from backend.schemas import JobOut, Page
@@ -98,3 +98,13 @@ def download_snapshot(job_id: int, request: Request, session: Session = Depends(
     return FileResponse(
         path, media_type="text/csv", filename=f"{Path(job.filename).stem}-术语快照.csv"
     )
+
+
+@router.get("/{job_id}/term-list")
+def download_term_list(job_id: int, request: Request, session: Session = Depends(get_session)):
+    """术语清单（ADR 0007）：每一项用的译法和出处，下载为 Excel。"""
+    job = jobs.get_job_or_404(session, job_id)
+    path = request.app.state.settings.data_dir / (job.term_list_path or "")
+    if not job.term_list_path or not path.is_file():
+        raise HTTPException(status_code=404, detail="这个翻译任务没有术语清单")
+    return xlsx_response(term_list.to_xlsx(path), f"{Path(job.filename).stem}-术语清单.xlsx")

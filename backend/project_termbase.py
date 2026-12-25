@@ -13,6 +13,7 @@
 
 import csv
 import logging
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from backend.termbase import (
     normalize_key,
     source_keys,
     term_to_draft,
+    unique_keys,
 )
 
 logger = logging.getLogger(__name__)
@@ -166,3 +168,56 @@ def fill_project_termbase(
                     counts[origin] += 1
         session.commit()
     return FillResult(from_global=counts[TermOrigin.global_], auto=counts[TermOrigin.auto])
+
+
+# ---------- 按术语翻译（ADR 0007） ----------
+
+MAX_TERM_LENGTH = 500
+PLACEHOLDER = re.compile(r"\{v\d+\}")
+
+
+def fill_from_term_list(session: Session, job: TranslationJob, rows) -> FillResult:
+    """按术语翻译成功后，把术语清单里项目术语库还没有的项补进来（包括“其他”类）。
+
+    - 查到全局术语的：复制那条全局术语（保留适用方向和备注），分类取这一项在文档里的分类，来源“全局”；
+    - 翻译接口给的译法：适用方向为任务的翻译方向，来源“AI翻译”；
+    - 来自研究名称和项目术语库的不写；和项目术语库里已有术语冲突的（同一翻译方向、同一分类下原文相同）跳过；
+      超过 500 字的跳过。同一原文出现在几种分类，就写几条（ADR 0005）。
+    rows：term_list.Entry 列表。
+    """
+    from backend.term_translation import API
+    from backend.term_translation import GLOBAL as FROM_GLOBAL
+
+    direction = TranslationDirection(job.direction)
+    with TERMBASE_WRITE_LOCK:
+        occupied = {key for term in all_terms(session, job.project_id) for key in unique_keys(term_to_draft(term))}
+        counts = {TermOrigin.global_: 0, TermOrigin.auto: 0}
+        for row in rows:
+            if row.origin == FROM_GLOBAL and row.term is not None:
+                term = row.term
+                draft = TermDraft(zh=term.zh, en=term.en,
+                                  applicable_direction=ApplicableDirection(term.applicable_direction),
+                                  note=term.note, category=row.category)
+                origin = TermOrigin.global_
+            elif row.origin == API:
+                zh, en = _pair(direction, row.text, row.target)
+                draft = TermDraft(zh=zh, en=en, applicable_direction=ApplicableDirection(direction.value),
+                                  category=row.category)
+                origin = TermOrigin.auto
+            else:
+                continue
+            if not draft.zh.strip() or not draft.en.strip() or max(len(draft.zh), len(draft.en)) > MAX_TERM_LENGTH:
+                continue
+            # 带 BabelDOC 公式占位（{v1}）的整段文字只在这次翻译里有意义，不当作术语
+            if PLACEHOLDER.search(row.text):
+                continue
+            keys = unique_keys(draft)
+            if any(key in occupied for key in keys):
+                continue
+            session.add(new_term(draft, job.project_id, origin, job.id))
+            occupied.update(keys)
+            counts[origin] += 1
+        session.commit()
+    return FillResult(from_global=counts[TermOrigin.global_], auto=counts[TermOrigin.auto])
+
+

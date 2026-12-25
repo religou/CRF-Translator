@@ -23,6 +23,8 @@ def settings(tmp_path):
         data_dir=tmp_path / "data",
         # 显式指定，不受开发机上 BASE_PATH 环境变量的影响
         base_path="",
+        # 已有测试覆盖原来的翻译方式；按术语翻译（ADR 0007）在 test_term_mode.py 等里单独测
+        translate_mode="llm",
     )
 
 

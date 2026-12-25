@@ -178,6 +178,10 @@ OPENAI_MODEL=deepseek-v4.1-flash
 OPENAI_REASONING_EFFORT=none
 OPENAI_TIMEOUT=60
 TRANSLATE_QPS=16
+TRANSLATE_MODE=term
+HR_TRANSLATE_USERNAME=<翻译接口账号>
+HR_TRANSLATE_PASSWORD=<翻译接口密码>
+HR_TRANSLATE_CAPTCHA_VERIFICATION=<captchaVerification>
 MAX_PAGES_PER_PART=50
 MIN_TEXT_LENGTH=1
 BABELDOC_EXPAND_BEFORE_SHRINK=true
@@ -202,6 +206,13 @@ TZ=Asia/Shanghai
 | `OPENAI_REASONING_EFFORT`       | 否   | `none`                   | 原样作为 `reasoning_effort` 发给模型，`none` 表示关闭思考                                                                                                    |
 | `OPENAI_TIMEOUT`                | 否   | `60`                     | 单次大模型请求的超时秒数。超时后 SDK 自动重试（最多 2 次）                                                                                                   |
 | `TRANSLATE_QPS`                 | 否   | `16`                     | 每秒最多请求大模型的次数，同时也是并发请求数；网关返回 429 限流时调低                                                                                        |
+| `TRANSLATE_MODE` | 否 | `term` | 翻译方式（ADR 0007）。`term`：按术语翻译，按版面把文档切成一项一项，译法来自研究名称、项目术语库、全局术语库，都查不到的调公司的翻译接口，不用大模型；`llm`：原来的方式，BabelDOC 按文本块交给大模型翻译并自动抽取术语，新方式稳定后删除 |
+| `HR_TRANSLATE_USERNAME` | `term` 时是 | 无 | 公司翻译接口（`https://ai-translate.hengrui.com`）的账号 |
+| `HR_TRANSLATE_PASSWORD` | `term` 时是 | 无 | 翻译接口的密码 |
+| `HR_TRANSLATE_CAPTCHA_VERIFICATION` | `term` 时是 | 无 | 登录翻译接口时的 `captchaVerification` |
+| `HR_TRANSLATE_BASE_URL` | 否 | `https://ai-translate.hengrui.com/admin-api/system` | 翻译接口地址，登录和翻译分别在后面加 `/auth/login`、`/translate/text` |
+| `HR_TRANSLATE_CONCURRENCY` | 否 | `16` | 同时进行的翻译接口请求数 |
+| `HR_TRANSLATE_SCENE`、`HR_TRANSLATE_TYPE`、`HR_TRANSLATE_SOURCE`、`HR_TRANSLATE_IS_CACHE` | 否 | `3`、`1`、`BEeMI2LBTA`、`true` | 原样作为翻译接口的 `scene`、`type`、`source`、`isCache` 参数 |
 | `MAX_PAGES_PER_PART`            | 否   | `50`                     | BabelDOC 分段处理的页数，不能小于 50                                                                                                                         |
 | `MIN_TEXT_LENGTH`               | 否   | `1`                      | 少于这个字符数的文本不翻译。BabelDOC 自带默认值是 5，会漏掉 Sex、Unit、Yes 这类短字段名                                                                      |
 | `BABELDOC_EXPAND_BEFORE_SHRINK` | 否   | `true`                   | 译文放不下原文框时，先保持字号往右、往下扩框（不越过表格线），仍放不下才缩小字号。设为 `false` 恢复 BabelDOC 原本的做法（先缩字号，表格里的短标签会变得很小） |
