@@ -1,6 +1,15 @@
 # CRF 翻译部署文档（Oracle Linux 9.8，Docker 单容器，接入 OneLogin 服务器）
 
-本文档说明如何把 CRF 翻译部署到 OneLogin 所在的服务器上，通过 `https://onelogin.hengrui.com/translator/` 访问。部署用 `docker run`，不使用 docker compose。
+本文档说明如何把 CRF 翻译部署到 OneLogin 所在的服务器上，通过 `https://<门户域名>/translator/` 访问。部署用 `docker run`，不使用 docker compose。
+
+测试环境和正式环境各部署在自己的 OneLogin 服务器上，步骤和命令相同。下文的 `<门户域名>` 按环境填写：
+
+| 环境 | `<门户域名>`               | 访问地址                                        |
+| ---- | -------------------------- | ----------------------------------------------- |
+| 测试 | `onelogin-tst.hengrui.com` | `https://onelogin-tst.hengrui.com/translator/` |
+| 正式 | `onelogin.hengrui.com`     | `https://onelogin.hengrui.com/translator/`     |
+
+应用配置里没有要填门户域名的项。两个环境分别准备数据库密码、大模型网关的 API Key 和系统管理员名单。
 
 OneLogin 已经按它的部署文档（`OneLogin/deploy/deploy.md`）部署好：Docker 已安装，`onelogin-nginx` 容器在监听 8001 端口。本文不再重复这些步骤。
 
@@ -55,7 +64,8 @@ OneLogin 已经按它的部署文档（`OneLogin/deploy/deploy.md`）部署好�
 
 | 目标                                 | 端口 | 用途                     |
 | ------------------------------------ | ---- | ------------------------ |
-| 公司大模型网关 `llmaas.hengrui.com`  | 443  | 翻译（OpenAI 兼容接口）  |
+| 公司翻译接口 `ai-translate.hengrui.com` | 443 | 按术语翻译时，给术语库里查不到的项提供译法（`TRANSLATE_MODE=term`，默认） |
+| 公司大模型网关 `llmaas.hengrui.com`  | 443  | 大模型翻译（OpenAI 兼容接口），只在 `TRANSLATE_MODE=llm` 时调用 |
 | OneLogin 容器 `onelogin`（Docker 网络 `onelogin` 内） | 8000 | 认出当前登录的员工，判断是不是系统管理员（ADR 0008） |
 
 在服务器上构建镜像时，还需要访问：
@@ -71,14 +81,18 @@ OneLogin 已经按它的部署文档（`OneLogin/deploy/deploy.md`）部署好�
 
 ### 2.3 公司反向代理
 
-上传的 PDF 最大 500 MB，翻译任务创建后在后台运行，页面每隔几秒查询一次进度。请反向代理的管理方确认 `onelogin.hengrui.com` 这条转发规则：
+上传的 PDF 最大 500 MB，翻译任务创建后在后台运行，页面每隔几秒查询一次进度。请反向代理的管理方确认 `<门户域名>` 这条转发规则：
 
 - 请求体上限不小于 600 MB，否则大文件上传会返回 413；
 - 读超时和发送超时不小于 600 秒，否则大文件上传或下载会被中断。
 
-### 2.4 大模型网关
+### 2.4 账号和密钥
 
-准备公司大模型网关的 API Key。生产环境和测试环境用不同的 Key。
+准备好下面这些，写进第 6.2 节的应用配置：
+
+- 公司翻译接口的账号、密码和 `captchaVerification`。
+- 公司大模型网关的 API Key。默认的按术语翻译不调用大模型，但 `OPENAI_BASE_URL`、`OPENAI_API_KEY`、`OPENAI_MODEL` 仍是必填项，缺了应用启动失败。生产环境和测试环境用不同的 Key。
+- 系统管理员的邮箱（他们在 OneLogin 登录用的邮箱）。
 
 ## 3. 在开发机上准备离线资源包
 
@@ -329,13 +343,21 @@ docker ps --filter name=translator                      # translator 的 STATUS 
 docker logs --tail 20 onelogin-nginx                    # 能看到上面的请求，没有 error
 ```
 
+再从应用容器里确认它能访问 OneLogin 和公司翻译接口：
+
+```bash
+docker exec translator python -c "import httpx; print(httpx.get('http://onelogin:8000/api/userinfo').text)"           # {"logged_in":false}
+docker exec translator python -c "import httpx; print(httpx.get('https://ai-translate.hengrui.com').status_code)"     # 200
+```
+
 ## 9. 上线验证
 
-1. 浏览器打开 `https://onelogin.hengrui.com/translator/`，顶部有“项目”“全局术语库”两个页面，页面底部显示版本号。
-2. 不登录 CDSC 应用门户时打开“全局术语库”，能看到列表，没有新增、导入、导出按钮和“操作”列。用 `ADMIN_EMAILS` 里的账号在 `https://onelogin.hengrui.com/` 登录后刷新页面，按钮出现；新增一条术语，刷新后仍在。`docker logs translator` 里能看到这次新增和操作人邮箱。
-3. 在“项目”页面新建一个项目，进入后在“翻译任务”标签页上传一个小的 CRF PDF，任务完成后能下载纯译文 PDF 和双语对照 PDF，译文里使用了全局术语库中的术语。
-4. 上传一个接近 500 MB 的 PDF，确认上传不会返回 413 或中途断开（验证 Nginx 和公司代理的上限，第 2.3 节）。
-5. 执行一次第 10.3 节的备份脚本，确认 `/data/translator/backup` 下生成了数据库和术语快照两个备份文件。
+1. 浏览器打开 `https://<门户域名>/translator/`，顶部有“项目”“全局术语库”两个页面，页面底部显示版本号。
+2. 不登录 CDSC 应用门户时打开“全局术语库”，没有新增、导入、导出按钮和“操作”列。用 `ADMIN_EMAILS` 里的账号在 `https://<门户域名>/` 登录后刷新页面，按钮出现；新增一条术语，刷新后仍在。`docker logs translator` 里能看到这次新增和操作人邮箱。
+3. 导入全局术语库。新部署的环境里术语库是空的：在已有术语的环境（如开发机）打开“全局术语库”点“导出”，再用系统管理员账号在新环境点“导入”，选择导出的文件。中文、英文、适用方向和分类会保留，创建时间和修改时间记为导入时间。和第 2 步新增的术语重复时整批拒绝，先删掉那条。
+4. 在“项目”页面新建一个项目，进入后在“翻译任务”标签页上传一个小的 CRF PDF，任务完成后能下载纯译文 PDF、双语对照 PDF 和术语清单，译文里使用了全局术语库中的术语。
+5. 上传一个接近 500 MB 的 PDF，确认上传不会返回 413 或中途断开（验证 Nginx 和公司代理的上限，第 2.3 节）。
+6. 执行一次第 10.3 节的备份脚本，确认 `/data/translator/backup` 下生成了数据库和术语快照两个备份文件。
 
 ## 10. 日常运维
 
@@ -447,6 +469,9 @@ docker logs -f translator
 | 上传 PDF 返回 413                                                     | Nginx 的 `location /translator/` 里没有 `client_max_body_size 600m`，或公司代理的请求体上限不够（第 2.3 节）。页面提示“文件超过 500 MB 上限”时是应用自己的限制                    |
 | 全局术语库页面显示“暂时无法确认身份”                                  | 应用连不上 OneLogin。确认 `onelogin` 容器在运行、`translator` 在 Docker 网络 `onelogin` 里、`ONELOGIN_USERINFO_URL` 正确；应用日志有“向 OneLogin 查询身份失败”                     |
 | 系统管理员登录后仍看到“仅系统管理员可以维护”                          | `ADMIN_EMAILS` 里的邮箱和 OneLogin 的登录邮箱不一致，或用了中文逗号分隔。改 `translator.env` 后要重新创建容器（第 10.1 节）                                                       |
+| 在另一个环境的门户登录过之后，本环境显示成未登录                      | 两个环境的 OneLogin 都设置了 `COOKIE_DOMAIN=.hengrui.com` 时，登录 Cookie 同名同域，后登录的覆盖先登录的。在本环境的门户重新登录                                                  |
+| 翻译任务失败，原因“翻译接口登录失败，请检查账号配置”                  | `HR_TRANSLATE_USERNAME`、`HR_TRANSLATE_PASSWORD`、`HR_TRANSLATE_CAPTCHA_VERIFICATION` 填错，或服务器访问不了 `ai-translate.hengrui.com:443`（连不上时也报这个原因）。按第 8.3 节检查网络，应用日志里有具体错误 |
+| 翻译任务失败，原因“翻译接口调用失败”                                  | 翻译接口返回错误或超时，应用日志里有“翻译接口第 N 次调用失败”和具体原因。接口恢复后重新上传                                                                                       |
 | 翻译任务失败，原因“无法连接大模型服务”                                | 服务器访问不了 `llmaas.hengrui.com:443`。在服务器上执行 `curl -sI https://llmaas.hengrui.com/v1/models` 检查网络                                                                  |
 | 翻译任务失败，原因“大模型服务鉴权失败，请检查 API Key 配置”           | `OPENAI_API_KEY` 不对。改 `translator.env` 后要重新创建容器（第 10.1 节）                                                                                                         |
 | 翻译任务失败，原因“翻译进程异常退出”                                  | 多半是内存不够，翻译子进程被系统杀掉。用 `docker stats` 和 `dmesg \| grep -i oom` 确认，增加服务器内存                                                                            |
