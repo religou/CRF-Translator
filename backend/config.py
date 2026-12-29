@@ -59,6 +59,16 @@ class AppSettings(BaseSettings):
     data_dir: Path = Path("./data")
     # 部署在子路径下时填写，如 /translator（反向代理带着前缀原样转发）；本地开发留空。
     base_path: str = ""
+    # 系统管理员的邮箱（ADR 0008），多个用英文逗号分隔，不区分大小写；为空时没有人是管理员。
+    admin_emails: str = ""
+    # OneLogin 的当前用户接口，后端带着浏览器的登录 Cookie 调用
+    onelogin_userinfo_url: str = "http://onelogin:8000/api/userinfo"
+    # 仅本地开发：不校验身份，所有人都当系统管理员
+    auth_disabled: bool = False
+
+    @property
+    def admin_email_set(self) -> frozenset[str]:
+        return frozenset(email.strip().casefold() for email in self.admin_emails.split(",") if email.strip())
 
     @field_validator("base_path")
     @classmethod

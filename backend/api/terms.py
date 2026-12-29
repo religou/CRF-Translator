@@ -3,6 +3,8 @@
 
 两个术语库的接口相同，由 build_router 生成：全局术语库在 /api/terms，
 项目术语库在 /api/projects/{project_id}/terms。
+
+全局术语库只有查看不限身份；改动、导出、下载模板和移到全局术语库只有系统管理员能做，改动写日志（ADR 0008）。
 """
 
 import logging
@@ -13,9 +15,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import excel, projects, termbase
+from backend.auth import require_admin
 from backend.db import get_session
 from backend.enums import ApplicableDirection, TermCategory, TermOrigin
-from backend.models import TranslationJob
+from backend.models import Term, TranslationJob
 from backend.schemas import ConflictOut, DeleteAllTermsRequest, DeleteTermsRequest, Page, TermIn, TermOut
 
 logger = logging.getLogger(__name__)
@@ -52,8 +55,40 @@ def _global_termbase() -> None:
     return None
 
 
-def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
-    """scope 是解析术语库的依赖：返回 None 表示全局术语库，返回项目 id 表示该项目的项目术语库。"""
+def _anyone() -> None:
+    """项目术语库所有人都能操作，没有操作人。"""
+    return None
+
+
+def _describe(term) -> str:
+    """日志里的术语内容。term 是 Term 或 TermDraft。"""
+    direction = getattr(term.applicable_direction, "value", term.applicable_direction)
+    category = getattr(term.category, "value", term.category)
+    text = f"中文={term.zh!r} 英文={term.en!r} 适用方向={direction} 分类={category}"
+    term_id = getattr(term, "id", None)
+    return text if term_id is None else f"id={term_id} {text}"
+
+
+def _log_global_change(operator: str, action: str, contents: list[str]) -> None:
+    """全局术语库对所有项目生效，每次改动记下操作人和内容。"""
+    for content in contents:
+        logger.info("全局术语库%s：操作人=%s %s", action, operator or "未校验身份", content)
+
+
+def _global_contents(session: Session, ids: list[int]) -> list[str]:
+    """改动或删除之前的全局术语内容，用于写日志。"""
+    terms = session.scalars(select(Term).where(termbase.in_termbase(None), Term.id.in_(ids)).order_by(Term.id))
+    contents = [_describe(term) for term in terms]
+    # 结束这次读取的事务：否则 MySQL（可重复读）会让随后加锁做的唯一性校验看不到别人刚写入的术语
+    session.rollback()
+    return contents
+
+
+def build_router(prefix: str, scope, label: str, tag: str, guard=_anyone) -> APIRouter:
+    """scope 是解析术语库的依赖：返回 None 表示全局术语库，返回项目 id 表示该项目的项目术语库。
+
+    guard 是限制谁能改动和导出这个术语库的依赖：返回操作人邮箱；返回 None 表示不限制，也不记操作日志。
+    """
     router = APIRouter(prefix=prefix, tags=[tag])
 
     def outs(session: Session, project_id: int | None, terms: list) -> list[TermOut]:
@@ -99,7 +134,10 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
 
     @router.post("", response_model=TermOut, status_code=201)
     def create_term(
-        body: TermIn, project_id: int | None = Depends(scope), session: Session = Depends(get_session)
+        body: TermIn,
+        project_id: int | None = Depends(scope),
+        operator: str | None = Depends(guard),
+        session: Session = Depends(get_session),
     ):
         try:
             term = termbase.create_term(session, project_id, body.to_draft())
@@ -109,26 +147,38 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
             raise conflict_http(
                 f"与{label}中已有术语冲突", [ConflictOut.from_conflict(c) for c in exc.conflicts]
             ) from exc
+        if operator is not None:
+            _log_global_change(operator, "新增", [_describe(term)])
         return out(session, project_id, term)
 
-    @router.get("/template")
+    @router.get("/template", dependencies=[Depends(guard)])
     def download_template(project_id: int | None = Depends(scope)):
         return xlsx_response(excel.build_template(), f"{label}导入模板.xlsx")
 
-    @router.get("/export")
+    @router.get("/export", dependencies=[Depends(guard)])
     def export_terms(project_id: int | None = Depends(scope), session: Session = Depends(get_session)):
         data = excel.export_terms(termbase.all_terms(session, project_id), with_origin=project_id is not None)
         return xlsx_response(data, f"{label}.xlsx")
 
     @router.post("/delete")
     def delete_terms(
-        body: DeleteTermsRequest, project_id: int | None = Depends(scope), session: Session = Depends(get_session)
+        body: DeleteTermsRequest,
+        project_id: int | None = Depends(scope),
+        operator: str | None = Depends(guard),
+        session: Session = Depends(get_session),
     ):
-        return {"deleted": termbase.delete_terms(session, project_id, body.ids)}
+        contents = [] if operator is None else _global_contents(session, body.ids)
+        deleted = termbase.delete_terms(session, project_id, body.ids)
+        if operator is not None:
+            _log_global_change(operator, "删除", contents)
+        return {"deleted": deleted}
 
     @router.post("/import")
     def import_terms(
-        file: UploadFile, project_id: int | None = Depends(scope), session: Session = Depends(get_session)
+        file: UploadFile,
+        project_id: int | None = Depends(scope),
+        operator: str | None = Depends(guard),
+        session: Session = Depends(get_session),
     ):
         try:
             drafts, invalid_rows = excel.parse_import(file.file.read(), allow_empty_en=project_id is None)
@@ -149,6 +199,8 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
                 "导入文件存在唯一性冲突，已整批拒绝",
                 [ConflictOut.from_conflict(c, row=c.ref) for c in exc.conflicts],
             ) from exc
+        if operator is not None:
+            _log_global_change(operator, f"导入 {file.filename!r}", [_describe(draft) for draft in drafts])
         return {"imported": imported}
 
     @router.put("/{term_id}", response_model=TermOut)
@@ -156,8 +208,10 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
         term_id: int,
         body: TermIn,
         project_id: int | None = Depends(scope),
+        operator: str | None = Depends(guard),
         session: Session = Depends(get_session),
     ):
+        before = [] if operator is None else _global_contents(session, [term_id])
         try:
             term = termbase.update_term(session, project_id, term_id, body.to_draft(ref=term_id))
         except termbase.TermNotFoundError as exc:
@@ -169,20 +223,30 @@ def build_router(prefix: str, scope, label: str, tag: str) -> APIRouter:
                 f"与{label}中已有术语冲突",
                 [ConflictOut.from_conflict(c, term_id=term_id) for c in exc.conflicts],
             ) from exc
+        if operator is not None:
+            _log_global_change(operator, "修改", [f"修改前 {before[0]}；修改后 {_describe(term)}"])
         return out(session, project_id, term)
 
     @router.delete("/{term_id}", status_code=204)
-    def delete_term(term_id: int, project_id: int | None = Depends(scope), session: Session = Depends(get_session)):
+    def delete_term(
+        term_id: int,
+        project_id: int | None = Depends(scope),
+        operator: str | None = Depends(guard),
+        session: Session = Depends(get_session),
+    ):
+        contents = [] if operator is None else _global_contents(session, [term_id])
         try:
             termbase.delete_term(session, project_id, term_id)
         except termbase.TermNotFoundError as exc:
             raise HTTPException(status_code=404, detail="术语不存在") from exc
+        if operator is not None:
+            _log_global_change(operator, "删除", contents)
         return Response(status_code=204)
 
     return router
 
 
-router = build_router("/api/terms", _global_termbase, "全局术语库", "全局术语库")
+router = build_router("/api/terms", _global_termbase, "全局术语库", "全局术语库", guard=require_admin)
 project_router = build_router(
     "/api/projects/{project_id}/terms", existing_project_id, "项目术语库", "项目术语库"
 )
@@ -209,7 +273,10 @@ def delete_all_terms(
 
 @project_router.post("/{term_id}/move-to-global", response_model=list[TermOut])
 def move_to_global(
-    term_id: int, project_id: int = Depends(existing_project_id), session: Session = Depends(get_session)
+    term_id: int,
+    operator: str = Depends(require_admin),
+    project_id: int = Depends(existing_project_id),
+    session: Session = Depends(get_session),
 ):
     try:
         moved = termbase.move_to_global(session, project_id, term_id)
@@ -220,4 +287,5 @@ def move_to_global(
             "全局术语库已有相同原文的术语，未移动",
             [ConflictOut.from_conflict(c, term_id=term_id) for c in exc.conflicts],
         ) from exc
+    _log_global_change(operator, f"从项目 {project_id} 移入", [_describe(term) for term in moved])
     return [TermOut.from_term(t) for t in moved]

@@ -31,6 +31,8 @@ uv run uvicorn backend.main:create_app --factory --port 8000
 
 打开 http://127.0.0.1:8000/ 访问。`.env` 含密钥，不要提交；临时改配置可以用同名环境变量覆盖（环境变量优先于 `.env`）。
 
+本地开发没有 OneLogin，认不出身份，全局术语库只能查看。要维护它，在 `.env` 里设 `AUTH_DISABLED=true`（见 `docs/adr/0008-全局术语库只有系统管理员能维护.md`）。
+
 前端开发时另开一个终端运行 `npm --prefix frontend run dev`，Vite 开发服务器会把 `/api` 代理到 8000 端口的后端。
 
 ### 测试

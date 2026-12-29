@@ -56,6 +56,7 @@ OneLogin 已经按它的部署文档（`OneLogin/deploy/deploy.md`）部署好�
 | 目标                                 | 端口 | 用途                     |
 | ------------------------------------ | ---- | ------------------------ |
 | 公司大模型网关 `llmaas.hengrui.com`  | 443  | 翻译（OpenAI 兼容接口）  |
+| OneLogin 容器 `onelogin`（Docker 网络 `onelogin` 内） | 8000 | 认出当前登录的员工，判断是不是系统管理员（ADR 0008） |
 
 在服务器上构建镜像时，还需要访问：
 
@@ -194,6 +195,9 @@ APP_VERSION=CRF Translation V0.0.1
 FILE_RETENTION_DAYS=30
 DATA_DIR=/data
 BASE_PATH=/translator
+ADMIN_EMAILS=<系统管理员邮箱，多个用英文逗号分隔>
+ONELOGIN_USERINFO_URL=http://onelogin:8000/api/userinfo
+AUTH_DISABLED=false
 TZ=Asia/Shanghai
 ```
 
@@ -225,6 +229,9 @@ TZ=Asia/Shanghai
 | `FILE_RETENTION_DAYS`           | 否   | `30`                     | 上传的 PDF、双语对照 PDF 与纯译文 PDF 的保留天数，超期自动删除。术语快照永久保留                                                                             |
 | `DATA_DIR`                      | 否   | `/data`                  | 容器内的数据目录，保持 `/data`，挂载到宿主机的 `/data/translator/data`                                                                                       |
 | `BASE_PATH`                     | 否   | 空                       | 应用所在的子路径，这里是 `/translator`，必须和第 8.2 节 Nginx 配置里的 location 一致。为空表示部署在根路径                                                  |
+| `ADMIN_EMAILS` | 是 | 空 | 系统管理员的邮箱，多个用英文逗号分隔，不区分大小写。要和他们在 OneLogin 登录后的邮箱一致。只有系统管理员能维护全局术语库、把项目术语移到全局术语库、下载术语快照（ADR 0008）；为空时没有人能做这些操作 |
+| `ONELOGIN_USERINFO_URL` | 否 | `http://onelogin:8000/api/userinfo` | OneLogin 的当前用户接口。应用把浏览器带来的 OneLogin 登录 Cookie 转给它，取得员工邮箱 |
+| `AUTH_DISABLED` | 否 | `false` | 仅本地开发用：`true` 时不校验身份，所有人都当系统管理员。服务器上保持 `false` |
 | `TZ`                            | 否   | 容器默认 UTC             | 容器时区。导出术语库 Excel 时“最后修改时间”按这个时区显示，不设置会比界面时间早 8 小时                                                                       |
 
 注意 `--env-file` 的格式：
@@ -325,7 +332,7 @@ docker logs --tail 20 onelogin-nginx                    # 能看到上面的请�
 ## 9. 上线验证
 
 1. 浏览器打开 `https://onelogin.hengrui.com/translator/`，顶部有“项目”“全局术语库”两个页面，页面底部显示版本号。
-2. 在“全局术语库”页面新增一条术语，刷新后仍在。
+2. 不登录 CDSC 应用门户时打开“全局术语库”，能看到列表，没有新增、导入、导出按钮和“操作”列。用 `ADMIN_EMAILS` 里的账号在 `https://onelogin.hengrui.com/` 登录后刷新页面，按钮出现；新增一条术语，刷新后仍在。`docker logs translator` 里能看到这次新增和操作人邮箱。
 3. 在“项目”页面新建一个项目，进入后在“翻译任务”标签页上传一个小的 CRF PDF，任务完成后能下载纯译文 PDF 和双语对照 PDF，译文里使用了全局术语库中的术语。
 4. 上传一个接近 500 MB 的 PDF，确认上传不会返回 413 或中途断开（验证 Nginx 和公司代理的上限，第 2.3 节）。
 5. 执行一次第 10.3 节的备份脚本，确认 `/data/translator/backup` 下生成了数据库和术语快照两个备份文件。
@@ -438,6 +445,8 @@ docker logs -f translator
 | 访问 `/translator/` 返回 404，`{"detail":"Not Found"}`                | 应用的 `BASE_PATH` 没有设置成 `/translator`，或 Nginx 的 `proxy_pass` 地址末尾带了路径，前缀被改写                                                                                |
 | 访问 `/translator/` 显示的是 OneLogin 的页面                          | Nginx 配置里没有 CRF 翻译那一段，或放在了 `location /` 之后没有生效；改完后要重新加载（第 8.2 节）                                                                                |
 | 上传 PDF 返回 413                                                     | Nginx 的 `location /translator/` 里没有 `client_max_body_size 600m`，或公司代理的请求体上限不够（第 2.3 节）。页面提示“文件超过 500 MB 上限”时是应用自己的限制                    |
+| 全局术语库页面显示“暂时无法确认身份”                                  | 应用连不上 OneLogin。确认 `onelogin` 容器在运行、`translator` 在 Docker 网络 `onelogin` 里、`ONELOGIN_USERINFO_URL` 正确；应用日志有“向 OneLogin 查询身份失败”                     |
+| 系统管理员登录后仍看到“仅系统管理员可以维护”                          | `ADMIN_EMAILS` 里的邮箱和 OneLogin 的登录邮箱不一致，或用了中文逗号分隔。改 `translator.env` 后要重新创建容器（第 10.1 节）                                                       |
 | 翻译任务失败，原因“无法连接大模型服务”                                | 服务器访问不了 `llmaas.hengrui.com:443`。在服务器上执行 `curl -sI https://llmaas.hengrui.com/v1/models` 检查网络                                                                  |
 | 翻译任务失败，原因“大模型服务鉴权失败，请检查 API Key 配置”           | `OPENAI_API_KEY` 不对。改 `translator.env` 后要重新创建容器（第 10.1 节）                                                                                                         |
 | 翻译任务失败，原因“翻译进程异常退出”                                  | 多半是内存不够，翻译子进程被系统杀掉。用 `docker stats` 和 `dmesg \| grep -i oom` 确认，增加服务器内存                                                                            |

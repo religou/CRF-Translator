@@ -25,6 +25,8 @@ def settings(tmp_path):
         base_path="",
         # 已有测试覆盖原来的翻译方式；按术语翻译（ADR 0007）在 test_term_mode.py 等里单独测
         translate_mode="llm",
+        # 已有测试不带登录身份；系统管理员的限制在 test_admin_auth.py 里单独测
+        auth_disabled=True,
     )
 
 

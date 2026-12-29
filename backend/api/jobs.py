@@ -1,4 +1,5 @@
-"""翻译任务接口：在项目里上传和列出任务；按任务 id 查看详情、取消、下载双语对照 PDF、纯译文 PDF 与术语快照。"""
+"""翻译任务接口：在项目里上传和列出任务；按任务 id 查看详情、取消、下载双语对照 PDF、纯译文 PDF 与术语快照
+（术语快照只给系统管理员下载）。"""
 
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend import jobs, term_list
 from backend.api.terms import existing_project_id, xlsx_response
+from backend.auth import require_admin
 from backend.db import get_session
 from backend.enums import JobStatus, TranslationDirection
 from backend.schemas import JobOut, Page
@@ -89,8 +91,9 @@ def download_mono(job_id: int, request: Request, session: Session = Depends(get_
     return _download_pdf(request, job, job.mono_pdf_path, "纯译文")
 
 
-@router.get("/{job_id}/snapshot")
+@router.get("/{job_id}/snapshot", dependencies=[Depends(require_admin)])
 def download_snapshot(job_id: int, request: Request, session: Session = Depends(get_session)):
+    """术语快照包含全局术语库的内容，只给系统管理员下载（ADR 0008）。"""
     job = jobs.get_job_or_404(session, job_id)
     path = request.app.state.settings.data_dir / (job.snapshot_path or "")
     if not job.snapshot_path or not path.is_file():

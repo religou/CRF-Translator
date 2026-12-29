@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
 import axios from 'axios'
 import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, Upload } from 'antd'
 import type { TableColumnsType } from 'antd'
@@ -15,6 +16,7 @@ import {
   errorMessage,
   formatTime,
   getProject,
+  getRole,
   importTerms,
   listTerms,
   moveTermToGlobal,
@@ -26,6 +28,7 @@ import type {
   ApplicableDirection,
   Conflict,
   Project,
+  Role,
   Term,
   TermCategory,
   TermInput,
@@ -67,11 +70,32 @@ const sameCode = (input: string, code: string) => input.trim().toLowerCase() ===
 
 const EMPTY_FORM: TermForm = { zh: '', en: '', applicable_direction: 'both', category: 'other' }
 
+/** 不是系统管理员时，全局术语库页面在按钮位置显示的说明。CDSC 应用门户和本应用同域名，在根路径。 */
+const READ_ONLY_NOTES: Record<Exclude<Role, 'admin'>, ReactNode> = {
+  user: '仅系统管理员可以维护',
+  anonymous: (
+    <>
+      登录 <a href="/">CDSC 应用门户</a>后，系统管理员可以维护
+    </>
+  ),
+  unavailable: '暂时无法确认身份，请稍后重试',
+}
+
 /** projectId 缺省时是全局术语库；传入时是该项目的项目术语库（嵌在项目详情里，不带外框）。 */
 export default function TermsView({ projectId }: { projectId?: number }) {
   const { message, modal } = App.useApp()
   const scope = projectId ?? null
   const isProject = scope != null
+
+  // 全局术语库只有系统管理员能维护（ADR 0008）；项目术语库人人可以维护，只有“移到全局”要管理员
+  const [role, setRole] = useState<Role | null>(null)
+  useEffect(() => {
+    getRole()
+      .then(setRole)
+      .catch(() => setRole('unavailable'))
+  }, [])
+  const isAdmin = role === 'admin'
+  const canMaintain = isProject || isAdmin
 
   const [terms, setTerms] = useState<Term[]>([])
   const [total, setTotal] = useState(0)
@@ -401,25 +425,29 @@ export default function TermsView({ projectId }: { projectId?: number }) {
       : []),
     { title: '创建时间', key: 'created_at', width: 180, ...sortable('created_at'), render: (_, term) => formatTime(term.created_at) },
     { title: '修改时间', key: 'updated_at', width: 180, ...sortable('updated_at'), render: (_, term) => formatTime(term.updated_at) },
-    {
-      title: '操作',
-      width: isProject ? 220 : 140,
-      render: (_, term) => (
-        <Space size={0}>
-          <Button type="link" size="small" onClick={() => openEdit(term)}>
-            编辑
-          </Button>
-          {isProject && term.origin !== 'global' && (
-            <Button type="link" size="small" onClick={() => onMoveToGlobal(term)}>
-              移到全局
-            </Button>
-          )}
-          <Button type="link" size="small" danger onClick={() => onDelete(term)}>
-            删除
-          </Button>
-        </Space>
-      ),
-    },
+    ...(canMaintain
+      ? ([
+          {
+            title: '操作',
+            width: isProject && isAdmin ? 220 : 140,
+            render: (_, term) => (
+              <Space size={0}>
+                <Button type="link" size="small" onClick={() => openEdit(term)}>
+                  编辑
+                </Button>
+                {isProject && isAdmin && term.origin !== 'global' && (
+                  <Button type="link" size="small" onClick={() => onMoveToGlobal(term)}>
+                    移到全局
+                  </Button>
+                )}
+                <Button type="link" size="small" danger onClick={() => onDelete(term)}>
+                  删除
+                </Button>
+              </Space>
+            ),
+          },
+        ] as TableColumnsType<Term>)
+      : []),
   ]
 
   const content = (
@@ -486,20 +514,27 @@ export default function TermsView({ projectId }: { projectId?: number }) {
         )}
         <Button onClick={search}>搜索</Button>
         <span className="spacer" />
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          新增术语
-        </Button>
-        <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
-          <Button icon={<UploadOutlined />} loading={importing}>
-            导入
-          </Button>
-        </Upload>
-        <Button icon={<DownloadOutlined />} href={termsTemplateUrl(scope)}>
-          下载模板
-        </Button>
-        <Button icon={<DownloadOutlined />} href={termsExportUrl(scope)}>
-          导出
-        </Button>
+        {canMaintain ? (
+          <>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              新增术语
+            </Button>
+            <Upload accept=".xlsx" showUploadList={false} beforeUpload={onImport}>
+              <Button icon={<UploadOutlined />} loading={importing}>
+                导入
+              </Button>
+            </Upload>
+            <Button icon={<DownloadOutlined />} href={termsTemplateUrl(scope)}>
+              下载模板
+            </Button>
+            <Button icon={<DownloadOutlined />} href={termsExportUrl(scope)}>
+              导出
+            </Button>
+          </>
+        ) : (
+          // 身份还没查到时什么都不显示，避免说明文字一闪而过
+          role != null && <Typography.Text type="secondary">{READ_ONLY_NOTES[role]}</Typography.Text>
+        )}
         {/* 会删除数据的按钮放在最后，和其他按钮隔开，减少误点 */}
         {isProject && (
           <Button danger className="toolbar-danger-start" onClick={onDeleteSelected}>

@@ -7,13 +7,14 @@ import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.api import jobs as jobs_api
 from backend.api import projects as projects_api
 from backend.api import terms
+from backend.auth import SESSION_COOKIE, AdminCheck
 from backend.cleanup import cleanup_loop
 from backend.config import AppSettings, get_settings
 from backend.db import make_engine, make_session_factory
@@ -83,7 +84,9 @@ class BasePathMiddleware:
         await response(scope, receive, send)
 
 
-def create_app(settings: AppSettings | None = None, translate_fn=None, translate_api_factory=None) -> FastAPI:
+def create_app(
+    settings: AppSettings | None = None, translate_fn=None, translate_api_factory=None, onelogin_transport=None
+) -> FastAPI:
     # 只在未配置日志时设置；任何地方都不记录 settings 或 API Key。
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
@@ -119,6 +122,11 @@ def create_app(settings: AppSettings | None = None, translate_fn=None, translate
     app.state.engine = engine
     app.state.session_factory = make_session_factory(engine)
     app.state.translate_fn = translate_fn
+    app.state.admin_check = AdminCheck(settings, onelogin_transport)
+    if settings.auth_disabled:
+        logging.warning("AUTH_DISABLED 已开启：不校验身份，所有人都能维护全局术语库")
+    elif not settings.admin_email_set:
+        logging.warning("ADMIN_EMAILS 为空：没有人能维护全局术语库")
     app.add_middleware(UploadSizeLimitMiddleware, settings=settings)
     if settings.base_path:
         # 后添加的中间件在最外层，先处理前缀，内层看到的已经是设好 root_path 的请求。
@@ -133,6 +141,12 @@ def create_app(settings: AppSettings | None = None, translate_fn=None, translate
     @app.get("/api/config")
     def get_config():
         return {"max_upload_mb": settings.max_upload_mb, "app_version": settings.app_version}
+
+    @app.get("/api/me")
+    def get_me(request: Request, response: Response):
+        """页面据此决定是否显示维护全局术语库的按钮；接口本身另行校验。"""
+        response.headers["Cache-Control"] = "no-store"
+        return {"role": app.state.admin_check.identify(request.cookies.get(SESSION_COOKIE)).role}
 
     @app.get("/health")
     def health():

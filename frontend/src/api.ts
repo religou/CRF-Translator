@@ -170,6 +170,13 @@ export async function getConfig(): Promise<{ max_upload_mb: number; app_version:
   return (await http.get('/api/config')).data
 }
 
+export type Role = 'admin' | 'user' | 'anonymous' | 'unavailable'
+
+/** 当前是谁（ADR 0008）：系统管理员、已登录的其他员工、未登录，或问不到 OneLogin。 */
+export async function getRole(): Promise<Role> {
+  return (await http.get('/api/me')).data.role
+}
+
 // 项目
 export async function listProjects(params: ListParams): Promise<Page<Project>> {
   return (await http.get('/api/projects', { params })).data
